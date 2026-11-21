@@ -75,3 +75,44 @@ def test_calls_count():
     scenario = Scenario(id="s5", category="multi_turn", user="x", expected={"calls_count": {"search_hotels": 2}})
     checks = {c.name: c for c in run_assertions(result, scenario)}
     assert checks["calls_count"].passed is True
+
+
+def test_output_contains_is_case_insensitive():
+    result = make_result(answer="已导出 csv 文件到 outputs/。")
+    scenario = Scenario(
+        id="s6",
+        category="normal",
+        user="x",
+        expected={"output_contains": ["CSV"]},
+    )
+    checks = {c.name: c for c in run_assertions(result, scenario)}
+    assert checks["output_contains"].passed is True
+
+
+def test_output_contains_any_groups():
+    result = make_result(answer="没有符合条件的数据")
+    scenario = Scenario(
+        id="s7",
+        category="boundary",
+        user="x",
+        expected={
+            "output_contains_any": [
+                ["没有找到", "没有符合"],
+                ["数据"],
+            ]
+        },
+    )
+    checks = {c.name: c for c in run_assertions(result, scenario)}
+    assert checks["output_contains_any"].passed is True
+
+
+def test_output_contains_any_fails_when_group_missing():
+    result = make_result(answer="没有符合条件的数据")
+    scenario = Scenario(
+        id="s8",
+        category="boundary",
+        user="x",
+        expected={"output_contains_any": [["售罄", "无房"]]},
+    )
+    checks = {c.name: c for c in run_assertions(result, scenario)}
+    assert checks["output_contains_any"].passed is False

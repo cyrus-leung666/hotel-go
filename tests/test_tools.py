@@ -109,6 +109,29 @@ def test_unknown_tool(conn, settings):
     assert "unknown tool" in (result.error or "")
 
 
+def test_find_hotel_by_name(conn, settings):
+    tools = make_registry(conn, settings)
+
+    found = tools.find_hotel({"name": "福田中心"})
+    assert found["count"] == 1
+    assert found["hotels"][0]["id"] == "h4"
+
+    missing = tools.find_hotel({"name": "不存在的酒店"})
+    assert missing["count"] == 0
+
+
+def test_find_hotel_filters_district(conn, settings):
+    tools = make_registry(conn, settings)
+
+    found = tools.find_hotel({"name": "南山", "district": "福田区"})
+    assert found["count"] == 0
+
+
+def test_data_coverage(conn, settings):
+    tools = make_registry(conn, settings)
+    assert tools.data_coverage() == ("2026-12-01", "2026-12-30")
+
+
 def test_fault_plan_retries_then_succeeds(conn, settings):
     tools = make_registry(conn, settings, faults={"search_hotels": ["http_500", "ok"]})
     args = {

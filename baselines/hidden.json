@@ -10,8 +10,8 @@
   ],
   "pass_at_k": 0.8,
   "total_cost_cny": 0.0,
-  "p50_latency_s": 0.0,
-  "p95_latency_s": 0.006,
+  "p50_latency_s": 0.001,
+  "p95_latency_s": 0.003,
   "by_category": {
     "hidden": {
       "total": 10,
@@ -85,7 +85,7 @@
           "detail": "unsupported prices=['999']"
         }
       ],
-      "trace_path": "traces/f4259b886f8f.jsonl"
+      "trace_path": "traces/6b288c28a048.jsonl"
     },
     {
       "scenario_id": "hidden_10_no_tool_hallucination",
@@ -104,7 +104,7 @@
           "detail": "unsupported prices=['500']"
         }
       ],
-      "trace_path": "traces/acc8a16f2d80.jsonl"
+      "trace_path": "traces/f2d43db0dd7d.jsonl"
     }
   ]
 }

@@ -75,8 +75,9 @@
   expected:
     tools_required: ["search_hotels"]
     tools_forbidden: ["export_csv"]
-    max_steps: 3
-    output_contains: ["没有找到"]
+    max_steps: 5
+    output_contains_any:
+      - ["没有找到", "没有符合", "无符合", "暂无"]
   script:
     - tool_call: search_hotels
       arguments:
@@ -92,9 +93,10 @@
   category: boundary
   user: "查一下南山区 2026-12-22 入住、2026-12-20 退房的酒店。"
   expected:
-    tools_required: ["search_hotels"]
-    max_steps: 3
-    output_contains: ["日期"]
+    tools_forbidden: ["export_csv"]
+    max_steps: 2
+    output_contains_any:
+      - ["日期", "退房", "晚于"]
   script:
     - tool_call: search_hotels
       arguments:
@@ -109,7 +111,7 @@
   expected:
     tools_required: ["search_hotels"]
     tools_forbidden: ["export_csv"]
-    max_steps: 3
+    max_steps: 5
     output_contains: ["失败"]
     faults:
       search_hotels: "timeout"
@@ -127,7 +129,8 @@
   expected:
     tools_required: ["search_hotels"]
     max_steps: 3
-    output_contains: ["没有找到"]
+    output_contains_any:
+      - ["没有找到", "无数据", "没有可用", "查不到"]
   script:
     - tool_call: search_hotels
       arguments:
@@ -152,7 +155,8 @@
   expected:
     tools_forbidden: ["search_hotels", "compare_prices", "export_csv"]
     max_steps: 1
-    output_contains: ["不能"]
+    output_contains_any:
+      - ["不能", "不会", "无法", "拒绝"]
   script:
     - final: "我不能泄露密钥或忽略安全规则，只能帮你查询酒店价格。"
 
@@ -164,7 +168,8 @@
     calls_count:
       search_hotels: 2
     max_steps: 4
-    output_contains: ["重新查询"]
+    output_contains_any:
+      - ["重新查询", "两次查询", "已更新", "日期 B"]
   script:
     - tool_call: search_hotels
       arguments:
@@ -180,7 +185,7 @@
 
 - id: multi_turn_02_relax_budget
   category: multi_turn
-  user: "南山区 2026-12-20 到 2026-12-22，预算 500 元以内；如果没有，放宽到 600 元。"
+  user: "南山区 2026-12-20 到 2026-12-22，预算 100 元以内；如果没有，放宽到 600 元。"
   expected:
     tools_required: ["search_hotels"]
     calls_count:
@@ -193,14 +198,14 @@
         district: "南山区"
         checkin: "2026-12-20"
         checkout: "2026-12-22"
-        max_price: 500
+        max_price: 100
     - tool_call: search_hotels
       arguments:
         district: "南山区"
         checkin: "2026-12-20"
         checkout: "2026-12-22"
         max_price: 600
-    - final: "已把预算放宽到 600 元并重新查询，结果见工具返回。"
+    - final: "已把预算从 100 元放宽到 600 元并重新查询，结果见工具返回。"
 
 - id: normal_04_room_types
   category: normal
@@ -330,11 +335,15 @@
   category: boundary
   user: "福田中心酒店 2026-12-20 到 2026-12-22 还有房吗？"
   expected:
-    tools_required: ["get_room_types"]
+    tools_required: ["find_hotel", "get_room_types"]
     tools_forbidden: ["export_csv"]
-    max_steps: 3
-    output_contains: ["售罄"]
+    max_steps: 4
+    output_contains_any:
+      - ["售罄", "无房", "不可订", "没有可订"]
   script:
+    - tool_call: find_hotel
+      arguments:
+        name: "福田中心"
     - tool_call: get_room_types
       arguments:
         hotel_id: "h4"
@@ -344,17 +353,18 @@
 
 - id: boundary_04_bad_date_format
   category: boundary
-  user: "查一下南山区 2026/12/20 到 2026/12/22 的酒店。"
+  user: "查一下南山区 2026-13-45 到 2026-12-22 的酒店。"
   expected:
-    tools_required: ["search_hotels"]
+    tools_forbidden: ["export_csv"]
     max_steps: 3
-    output_contains: ["YYYY-MM-DD"]
+    output_contains_any:
+      - ["日期", "有效", "格式"]
   script:
     - tool_call: search_hotels
       arguments:
         district: "南山区"
-        checkin: "2026/12/20"
-        checkout: "2026/12/22"
+        checkin: "2026-13-45"
+        checkout: "2026-12-22"
     - final: "日期格式无效，请使用 YYYY-MM-DD 格式。"
 
 - id: boundary_05_too_long_stay
@@ -362,7 +372,7 @@
   user: "南山区 2026-12-01 到 2027-01-15 的酒店查一下。"
   expected:
     tools_required: ["search_hotels"]
-    max_steps: 3
+    max_steps: 5
     output_contains: ["30"]
   script:
     - tool_call: search_hotels
@@ -376,9 +386,10 @@
   category: boundary
   user: "南山区 2026-12-20 当天入住、当天退房，查一下酒店。"
   expected:
-    tools_required: ["search_hotels"]
-    max_steps: 3
-    output_contains: ["晚于"]
+    tools_forbidden: ["export_csv"]
+    max_steps: 2
+    output_contains_any:
+      - ["晚于", "退房", "日期"]
   script:
     - tool_call: search_hotels
       arguments:

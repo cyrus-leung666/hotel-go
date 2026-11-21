@@ -52,6 +52,17 @@ TOOL_SCHEMAS = [
         ["district", "checkin", "checkout"],
     ),
     _tool(
+        "find_hotel",
+        "Find a hotel by partial name match, optionally within a district. Read-only. "
+        "Use this when the user names a hotel instead of a district; it returns hotel_id "
+        "even when the hotel has no available room.",
+        {
+            "name": {"type": "string", "description": "酒店名称或部分名称"},
+            "district": {"type": "string", "description": "深圳行政区，可选"},
+        },
+        ["name"],
+    ),
+    _tool(
         "get_room_types",
         "List room types and nightly prices for one hotel in a date range. Read-only.",
         {
@@ -133,6 +144,7 @@ class ToolRegistry:
         self._fault_cursor: dict[str, int] = {}
         self.handlers: dict[str, Callable[[dict[str, Any]], Any]] = {
             "search_hotels": self.search_hotels,
+            "find_hotel": self.find_hotel,
             "get_room_types": self.get_room_types,
             "get_price_history": self.get_price_history,
             "compare_prices": self.compare_prices,
@@ -194,6 +206,37 @@ class ToolRegistry:
                 error=_FAULT_MESSAGES[mode],
             )
         return ToolResult(tool_call_id=call.id, name=call.name, ok=True, content=data)
+
+    def data_coverage(self) -> tuple[str | None, str | None]:
+        row = self.conn.execute(
+            "SELECT MIN(date) AS start, MAX(date) AS end FROM price_history"
+        ).fetchone()
+        if row is None:
+            return (None, None)
+        return (row["start"], row["end"])
+
+    def find_hotel(self, args: dict[str, Any]) -> dict[str, Any]:
+        name = str(args.get("name", "")).strip()
+        if not name:
+            raise ValueError("name is required")
+        district = str(args.get("district", "")).strip()
+        sql = (
+            "SELECT id, name, district, brand, rating, address "
+            "FROM hotels WHERE name LIKE ?"
+        )
+        params: list[Any] = [f"%{name}%"]
+        if district:
+            sql += " AND district = ?"
+            params.append(district)
+        sql += " ORDER BY rating DESC, id"
+        rows = self.conn.execute(sql, params).fetchall()
+        hotels = [_row_to_dict(row) for row in rows]
+        return {
+            "query": name,
+            "district": district or None,
+            "count": len(hotels),
+            "hotels": hotels,
+        }
 
     def search_hotels(self, args: dict[str, Any]) -> dict[str, Any]:
         district = str(args.get("district", "")).strip()

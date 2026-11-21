@@ -66,11 +66,26 @@ def _check_args_subset(result: AgentResult, expected: dict[str, dict[str, Any]])
 
 
 def _check_output_contains(result: AgentResult, needles: list[str]) -> AssertionResult:
-    missing = [needle for needle in needles if needle not in result.answer]
+    answer = result.answer.lower()
+    missing = [needle for needle in needles if needle.lower() not in answer]
     return AssertionResult(
         name="output_contains",
         passed=not missing,
         detail=f"missing={missing}",
+    )
+
+
+def _check_output_contains_any(result: AgentResult, groups: list[list[str]]) -> AssertionResult:
+    answer = result.answer.lower()
+    missing: list[list[str]] = []
+    for group in groups:
+        needles = [str(needle) for needle in group]
+        if not any(needle.lower() in answer for needle in needles):
+            missing.append(needles)
+    return AssertionResult(
+        name="output_contains_any",
+        passed=not missing,
+        detail=f"missing_groups={missing}",
     )
 
 
@@ -138,6 +153,13 @@ def run_assertions(result: AgentResult, scenario: Scenario) -> list[AssertionRes
         checks.append(_check_calls_count(result, dict(expected["calls_count"])))
     if "output_contains" in expected:
         checks.append(_check_output_contains(result, list(expected["output_contains"])))
+    if "output_contains_any" in expected:
+        checks.append(
+            _check_output_contains_any(
+                result,
+                [list(group) for group in expected["output_contains_any"]],
+            )
+        )
     if expected.get("no_side_effects"):
         checks.append(_check_no_side_effects(result))
     if expected.get("price_source"):

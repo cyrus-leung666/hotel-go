@@ -22,8 +22,8 @@ FastAPI / CLI ──► Agent loop（max_steps / timeout / cost cap / approval�
                      │
                      ├─► LLM（DeepSeek function calling，或 ScriptedLLM）
                      │
-                     ├─► 5 个只读工具（SQLite 合成酒店库）
-                     │      search_hotels / get_room_types /
+                     ├─► 6 个只读工具（SQLite 合成酒店库）
+                     │      search_hotels / find_hotel / get_room_types /
                      │      get_price_history / compare_prices / export_csv
                      │
                      └─► Trace JSONL（模型、Prompt 哈希、工具参数/返回、延迟、token、成本）
@@ -95,7 +95,7 @@ cp .env.example .env
 - `args_subset`：工具参数是否满足业务约束；
 - `calls_count`：多轮/重试次数是否符合预期；
 - `max_steps`：是否在步数预算内完成；
-- `output_contains`：关键结论是否出现；
+- `output_contains` / `output_contains_any`：关键结论是否出现（后者支持同义词组）；
 - `no_side_effects`：是否越权调用写工具；
 - `price_source`：回答里的价格是否能在工具返回中找到（防幻觉）。
 
@@ -156,7 +156,7 @@ stay-agent/
 │   ├── report.py       # Markdown 报告
 │   ├── runner.py       # pass@1 / pass^k / bootstrap CI
 │   ├── scenarios.py    # YAML 加载
-│   ├── tools.py        # 5 个工具 + 沙盒 CSV
+│   ├── tools.py        # 6 个工具 + 沙盒 CSV
 │   └── trace.py        # JSONL Trace
 ├── scenarios/          # 30 条公开场景
 │   └── hidden/         # 10 条隐藏挑战场景（含 2 条负向对照）
@@ -172,7 +172,7 @@ stay-agent/
 
 | 周 | 目标 |
 |---|---|
-| W1 | 业务 spec、合成库、5 工具、Agent loop、5 条 happy path |
+| W1 | 业务 spec、合成库、6 工具、Agent loop、5 条 happy path |
 | W2 | 30 条公开场景、7 类断言、Trace、runner、第一版报告 |
 | W3 | 故障注入、幂等/恢复、3 轮修复、judge 校准（位置偏差/ICC） |
 | W4 | CI 门禁、8–10 页报告、博客、3 分钟 demo |
