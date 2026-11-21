@@ -6,6 +6,7 @@ import pytest
 
 from stay_agent.calibration import (
     load_rows,
+    load_trace_results,
     render_calibration_markdown,
     run_calibration,
     select_judge_samples,
@@ -146,3 +147,42 @@ def test_write_label_and_pair_csv(tmp_path):
     pair_text = pairs.read_text(encoding="utf-8-sig")
     assert "human_choice" in pair_text
     assert "参考 A" in pair_text
+
+
+def _write_trace(path, model: str, user: str, answer: str) -> None:
+    events = [
+        {
+            "event": "start",
+            "data": {
+                "model": model,
+                "messages": [{"role": "user", "content": user}],
+            },
+        },
+        {"event": "final", "data": {"answer": answer}},
+    ]
+    path.write_text(
+        "\n".join(json.dumps(event, ensure_ascii=False) for event in events) + "\n",
+        encoding="utf-8",
+    )
+
+
+def test_load_trace_results_matches_user_and_filters_model(tmp_path):
+    scenarios = {
+        "a": Scenario(id="a", category="normal", user="查 A", script=[{"final": "参考 A"}]),
+    }
+    traces = tmp_path / "traces"
+    traces.mkdir()
+    _write_trace(traces / "real.jsonl", "deepseek-chat", "查 A", "真实 A")
+    _write_trace(traces / "fake.jsonl", "scripted", "查 A", "脚本 A")
+
+    rows = load_trace_results(
+        traces,
+        scenarios,
+        failure_ids={"a"},
+        model="deepseek-chat",
+    )
+
+    assert len(rows) == 1
+    assert rows[0]["scenario_id"] == "a"
+    assert rows[0]["answer"] == "真实 A"
+    assert rows[0]["passed"] is False

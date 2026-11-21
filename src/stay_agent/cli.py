@@ -10,6 +10,7 @@ from .agent import Agent
 from .calibration import (
     load_results,
     load_rows,
+    load_trace_results,
     run_calibration,
     select_judge_samples,
     write_calibration_json,
@@ -195,15 +196,33 @@ def compare(
 
 @app.command("judge-samples")
 def judge_samples(
-    results: str = typer.Option(..., "--results", help="JSONL from eval --results-out"),
+    results: str = typer.Option(None, "--results", help="JSONL from eval --results-out"),
+    traces: str = typer.Option(None, "--traces", help="trace directory, e.g. traces/"),
+    report: str = typer.Option(None, "--report", help="eval report used to mark failures"),
     suite: str = typer.Option("scenarios", "--suite"),
     out: str = typer.Option("data/judge/labels.csv", "--out"),
     pairs_out: str = typer.Option("data/judge/pairs.csv", "--pairs-out"),
     n: int = typer.Option(20, "--n", min=1, max=100),
 ) -> None:
-    """Build human-label CSVs from real eval results."""
+    """Build human-label CSVs from eval results or trace files."""
     scenarios = {scenario.id: scenario for scenario in load_suite(suite)}
-    selected = select_judge_samples(load_results(results), scenarios, n=n)
+    if results:
+        rows = load_results(results)
+    elif traces:
+        if not report:
+            raise typer.BadParameter("--report is required with --traces")
+        eval_report = load_report(report)
+        failure_ids = {item["scenario_id"] for item in eval_report.failures}
+        rows = load_trace_results(
+            traces,
+            scenarios,
+            failure_ids=failure_ids,
+            model=eval_report.model,
+        )
+    else:
+        raise typer.BadParameter("one of --results or --traces is required")
+
+    selected = select_judge_samples(rows, scenarios, n=n)
     labels = write_label_csv(selected, out)
     pairs = write_pair_csv(selected, pairs_out)
     typer.echo(f"samples={len(selected)} -> {labels}; pairs -> {pairs}")

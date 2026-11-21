@@ -115,17 +115,16 @@ cp .env.example .env
 
 ## Judge 校准
 
-1. 跑真实评测并保存逐条结果：
+1. 跑真实评测（trace 会写到 `traces/`）：
 
 ```bash
-.venv/bin/stay-agent eval --suite scenarios --repeats 1 --real \
-  --out reports/real.json --results-out reports/real-results.jsonl
+.venv/bin/stay-agent eval --suite scenarios --repeats 5 --real --out reports/real.json
 ```
 
-2. 生成 20 条待人工打分样本和 10 组 A/B 对照：
+2. 复用 trace 生成 20 条待人工打分样本和 10 组 A/B 对照（不需要再调 API）：
 
 ```bash
-.venv/bin/stay-agent judge-samples --results reports/real-results.jsonl \
+.venv/bin/stay-agent judge-samples --traces traces --report reports/real.json \
   --out data/judge/labels.csv --pairs-out data/judge/pairs.csv
 ```
 

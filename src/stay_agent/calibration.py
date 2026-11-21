@@ -152,6 +152,58 @@ def load_results(path: str | Path) -> list[dict[str, Any]]:
     return results
 
 
+def load_trace_results(
+    traces_dir: str | Path,
+    scenarios: dict[str, Scenario],
+    failure_ids: set[str] | None = None,
+    model: str = "deepseek-chat",
+) -> list[dict[str, Any]]:
+    """Rebuild per-scenario results from real trace files.
+
+    This avoids a second API run for judge samples. Traces are matched to
+    scenarios by the exact user prompt; the latest trace per scenario wins.
+    """
+    by_user = {scenario.user: scenario for scenario in scenarios.values()}
+    failure_ids = failure_ids or set()
+    latest: dict[str, tuple[float, dict[str, Any]]] = {}
+
+    for path in Path(traces_dir).glob("*.jsonl"):
+        events = [
+            json.loads(line)
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        start = next((event for event in events if event.get("event") == "start"), None)
+        if start is None or start.get("data", {}).get("model") != model:
+            continue
+        messages = start.get("data", {}).get("messages") or []
+        user = next(
+            (message.get("content") for message in messages if message.get("role") == "user"),
+            None,
+        )
+        scenario = by_user.get(user)
+        if scenario is None:
+            continue
+        final = next(
+            (event for event in reversed(events) if event.get("event") == "final"),
+            None,
+        )
+        answer = (final or {}).get("data", {}).get("answer", "")
+        if not answer.strip():
+            continue
+        latest[scenario.id] = (
+            path.stat().st_mtime,
+            {
+                "scenario_id": scenario.id,
+                "category": scenario.category,
+                "passed": scenario.id not in failure_ids,
+                "answer": answer,
+            },
+        )
+
+    return [row for _, row in sorted(latest.values(), key=lambda item: item[0])]
+
+
 def _reference(scenario: Scenario) -> str:
     for step in scenario.script:
         if "final" in step:

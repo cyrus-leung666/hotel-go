@@ -33,11 +33,10 @@
 ### 校准流程
 
 ```bash
-# 1. 保存逐条真实结果
-stay-agent eval --suite scenarios --repeats 1 --real \
-  --out reports/real.json --results-out reports/real-results.jsonl
-# 2. 生成 20 条逐条打分样本 + 10 组 A/B 对照
-stay-agent judge-samples --results reports/real-results.jsonl \
+# 1. 真实评测（trace 写入 traces/）
+stay-agent eval --suite scenarios --repeats 5 --real --out reports/real.json
+# 2. 复用 trace 生成 20 条逐条打分样本 + 10 组 A/B 对照
+stay-agent judge-samples --traces traces --report reports/real.json \
   --out data/judge/labels.csv --pairs-out data/judge/pairs.csv
 # 3. 人工填写 human_score / human_choice
 # 4. 计算校准指标
