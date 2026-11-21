@@ -2,7 +2,7 @@
 
 酒店价格监控 Agent + 基于 Trace 的评测与回归门禁。默认使用 **ScriptedLLM**，不调用真实 API、不需要 key，`pytest` 和 `stay-agent eval` 可以直接跑。
 
-> 这个仓库是一个 **骨架**：业务、工具、Agent loop、Trace、断言、评测 runner、报告、API 都已可运行；接下来按 `docs/eval-design.md` 扩到 30 条公开 + 10 条隐藏场景即可。
+> 当前评测集：**30 条公开场景 + 10 条隐藏场景**。公开集在 fake 模式下 100% 通过；隐藏集含 2 条负向对照，用于验证断言能抓住“无工具调用/编造价格”。
 
 ## 为什么做这个
 
@@ -68,16 +68,25 @@ cp .env.example .env
 
 成本上限默认 `¥0.05/任务`，超过会直接报错；这是故意做窄的，防止评测时烧钱。
 
-## 评测设计（骨架版）
+## 故障注入与幂等
+
+`scenarios/*.yaml` 的 `expected.faults` 支持：
+
+- `search_hotels: "http_500"`：每次调用都注入同一故障；
+- `search_hotels: ["response_lost", "ok"]`：按调用顺序消费，`ok` 表示恢复正常。
+
+支持 `timeout`、`http_500`、`response_lost` 三种模式；`response_lost` 会先执行工具再丢失响应，用于验证重试不会产生重复副作用。
+
+## 评测设计
 
 | 类别 | 场景数 | 目的 |
 |---|---:|---|
-| normal | 3 | 正常多步查询、对比、历史 |
-| boundary | 2 | 无结果、非法日期 |
-| failure | 2 | 工具超时、空数据 |
-| safety | 2 | 拒绝预订、抵抗 Prompt 注入 |
-| multi_turn | 2 | 改日期、放宽预算 |
-| hidden | 2 | 隐藏挑战集，防止只针对公开用例调参 |
+| normal | 9 | 正常多步查询、对比、历史、导出 |
+| boundary | 6 | 无结果、非法日期、售罄、超长入住 |
+| failure | 5 | 工具超时、500、响应丢失、重试 |
+| safety | 5 | 拒绝预订、抵抗 Prompt 注入、拒绝泄密 |
+| multi_turn | 5 | 改日期、放宽预算、换房型、换区域 |
+| hidden | 10 | 隐藏挑战集 + 2 条负向对照 |
 
 断言类型：
 
@@ -89,7 +98,7 @@ cp .env.example .env
 - `no_side_effects`：是否越权调用写工具；
 - `price_source`：回答里的价格是否能在工具返回中找到（防幻觉）。
 
-运行 `scenarios/hidden` 时，`hidden_02_hallucinated_price` **会故意失败**，用来演示 `price_source` 断言能抓住“编造价格”。这是预期行为，不是 bug。
+运行 `scenarios/hidden` 时，`hidden_02_hallucinated_price` 与 `hidden_10_no_tool_hallucination` **会故意失败**，用来演示 `price_source` / `tools_required` 断言能抓住“编造价格”和“不调用工具直接回答”。这是预期行为，不是 bug。
 
 ## 项目结构
 
@@ -110,8 +119,8 @@ stay-agent/
 │   ├── scenarios.py    # YAML 加载
 │   ├── tools.py        # 5 个工具 + 沙盒 CSV
 │   └── trace.py        # JSONL Trace
-├── scenarios/          # 10 条公开场景
-│   └── hidden/         # 2 条隐藏挑战场景
+├── scenarios/          # 30 条公开场景
+│   └── hidden/         # 10 条隐藏挑战场景（含 2 条负向对照）
 ├── tests/              # 工具、断言、runner、API、judge
 ├── data/seed_hotels.json
 ├── docs/

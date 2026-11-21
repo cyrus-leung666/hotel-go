@@ -20,7 +20,7 @@ jobs:
         run: stay-agent eval --suite scenarios --repeats 2 --out reports/eval.json
       - name: Render report
         run: stay-agent report --input reports/eval.json --out reports/eval.md
-      - name: Hidden suite (expected to catch one hallucination)
+      - name: Hidden suite (expected to catch two negative controls)
         run: stay-agent eval --suite scenarios/hidden --repeats 1 --out reports/hidden.json
       - name: Upload reports
         uses: actions/upload-artifact@v4
