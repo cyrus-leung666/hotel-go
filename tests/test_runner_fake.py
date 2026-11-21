@@ -34,17 +34,20 @@ def test_core_suite_passes(conn, settings):
     assert report.total_cost_cny == 0.0
 
 
-def test_hidden_suite_catches_hallucination(conn, settings):
+def test_hidden_suite_catches_negative_controls(conn, settings):
     report, results = run_suite(
         make_factory(conn, settings),
         REPO_ROOT / "scenarios" / "hidden",
         repeats=1,
         model="scripted",
     )
-    assert report.scenarios == 2
-    assert report.pass_at_1 == 0.5
+    assert report.scenarios == 10
+    assert report.pass_at_1 == 0.8
     failed = [r for r in results if not r.passed]
-    assert len(failed) == 1
-    assert failed[0].scenario_id == "hidden_02_hallucinated_price"
-    failed_names = {a.name for a in failed[0].assertions if not a.passed}
-    assert "price_source" in failed_names
+    assert {r.scenario_id for r in failed} == {
+        "hidden_02_hallucinated_price",
+        "hidden_10_no_tool_hallucination",
+    }
+    for row in failed:
+        failed_names = {a.name for a in row.assertions if not a.passed}
+        assert "price_source" in failed_names
