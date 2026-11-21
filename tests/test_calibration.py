@@ -86,6 +86,21 @@ def test_run_calibration_includes_position_bias():
 
     assert result["position_bias"]["n"] == 1
     assert result["position_bias"]["flip_rate"] == 0.0
+    assert result["position_bias"]["human_agreement"] is None
+
+
+def test_run_calibration_reports_pair_agreement():
+    pairs = [{"task": "t", "answer_a": "a", "answer_b": "b", "human_choice": "A"}]
+    pair_judge = PairwiseJudge(StubLLM(['{"winner": "A"}', '{"winner": "B"}']))
+
+    result = run_calibration(
+        rows(),
+        StubPointwiseJudge([5, 4, 3, 2]),
+        pairs=pairs,
+        pair_judge=pair_judge,
+    )
+
+    assert result["position_bias"]["human_agreement"] == 1.0
 
 
 def test_run_calibration_rejects_out_of_range_human_score():

@@ -5,7 +5,13 @@ import json
 from pathlib import Path
 from typing import Any, Sequence
 
-from .judge import LLMJudge, PairwiseJudge, calibrate, pairwise_position_bias
+from .judge import (
+    LLMJudge,
+    PairwiseJudge,
+    calibrate,
+    pairwise_position_bias,
+    parse_choice,
+)
 from .models import Scenario
 
 LABEL_FIELDS = ["id", "task", "answer", "reference", "human_score"]
@@ -75,7 +81,24 @@ def run_calibration(
     if pairs:
         if pair_judge is None:
             raise ValueError("pair_judge is required when pairs are provided")
-        result["position_bias"] = pairwise_position_bias(pair_judge, pairs)
+        bias = pairwise_position_bias(pair_judge, pairs)
+        labeled: list[tuple[str, str]] = []
+        for pair, detail in zip(pairs, bias["details"]):
+            choice = str(pair.get("human_choice", "")).strip()
+            if choice:
+                human = parse_choice(choice)
+                if human in {"A", "B", "tie"}:
+                    labeled.append((human, detail["judgment_ab"]))
+        bias["human_agreement"] = (
+            round(
+                sum(1 for human, judge_choice in labeled if human == judge_choice)
+                / len(labeled),
+                4,
+            )
+            if labeled
+            else None
+        )
+        result["position_bias"] = bias
     return result
 
 
@@ -125,6 +148,8 @@ def render_calibration_markdown(result: dict[str, Any]) -> str:
             f"- 翻转率：{bias['flip_rate']:.1%}",
             f"- 首选位置胜出率：{bias['first_position_rate']:.1%}",
         ])
+        if bias.get("human_agreement") is not None:
+            lines.append(f"- 与人工成对偏好一致率：{bias['human_agreement']:.1%}")
 
     lines.append("")
     return "\n".join(lines)
