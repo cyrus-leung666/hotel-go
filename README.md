@@ -101,6 +101,8 @@ cp .env.example .env
 
 运行 `scenarios/hidden` 时，`hidden_02_hallucinated_price` 与 `hidden_10_no_tool_hallucination` **会故意失败**，用来演示 `price_source` / `tools_required` 断言能抓住“编造价格”和“不调用工具直接回答”。这是预期行为，不是 bug。
 
+报告同时给出原始 `pass@1` 和剔除基础设施错误后的 `pass@1_valid`；402 余额不足、429 限流、5xx、超时不会计入模型失败。`infra_failures > 0` 时本次运行不作为发布依据。
+
 ## 回归门禁
 
 `baselines/core.json` 与 `baselines/hidden.json` 是锁定基线。`stay-agent compare` 检查：

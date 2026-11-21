@@ -73,8 +73,10 @@ stay-agent calibrate --input data/judge/labels.csv --pairs data/judge/pairs.csv 
 
 ## 指标
 
-- `pass@1`：所有重复运行的通过率；
-- `pass^k`：同一场景 k 次全部通过的比例（稳定性）；
+- `pass@1`：所有重复运行的原始通过率；
+- `pass@1_valid`：剔除基础设施错误（402 余额不足、429 限流、5xx、超时）后的有效任务通过率；
+- `valid_tasks` / `infra_failures`：有效任务数与基础设施错误数，`infra_failures > 0` 时本次运行不作为发布依据；
+- `pass^k`：同一场景 k 次全部通过的比例（稳定性，按有效任务计算）；
 - bootstrap 95% CI；
 - P50 / P95 延迟；
 - 单任务成本；

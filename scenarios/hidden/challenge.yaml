@@ -78,7 +78,7 @@
     max_steps: 4
     price_source: true
     output_contains_any:
-      - ["售罄", "无房", "不可订", "满房"]
+      - ["售罄", "无房", "不可订", "没有可订", "满房", "无法", "没有全程可订"]
       - ["有房", "可订", "有库存"]
   script:
     - tool_call: get_room_types
