@@ -115,21 +115,51 @@ def _check_no_side_effects(result: AgentResult) -> AssertionResult:
     )
 
 
-def _check_price_source(result: AgentResult) -> AssertionResult:
-    """Every explicit price in the answer must appear in a tool result.
+_PRICE_RE = re.compile(r"(?:¥|￥|RMB|人民币)?\s*(\d{2,5}(?:\.\d{1,2})?)\s*(?:元|块|/晚|每晚)")
+_NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
 
-    This is intentionally conservative: it only checks numbers adjacent to
-    currency/unit markers (元 / 块 / /晚 / 每晚).
+
+def _numbers(text: str) -> list[float]:
+    return [float(value) for value in _NUMBER_RE.findall(text)]
+
+
+def _check_price_source(result: AgentResult, user_text: str = "") -> AssertionResult:
+    """Every explicit price in the answer must be traceable to tool data.
+
+    Tolerates formatting differences (377.10 vs 377.1), rounding (480 vs
+    480.18), simple derived values (differences / averages / two-night
+    totals), and numbers the user supplied (e.g. a 400 CNY budget). It still
+    rejects invented prices such as 999 when no tool value can produce it.
     """
-    pattern = re.compile(r"(?:¥|￥|RMB|人民币)?\s*(\d{2,5}(?:\.\d{1,2})?)\s*(?:元|块|/晚|每晚)")
-    answer_prices = set(pattern.findall(result.answer))
+    answer_prices = [float(value) for value in _PRICE_RE.findall(result.answer)]
     if not answer_prices:
         return AssertionResult(name="price_source", passed=True, detail="no explicit price in answer")
+
     tool_text = json.dumps([r.content for r in result.tool_results], ensure_ascii=False, default=str)
-    tool_prices = set(pattern.findall(tool_text))
-    # Also accept exact numeric values found anywhere in tool results.
-    tool_numbers = set(re.findall(r"\d+(?:\.\d+)?", tool_text))
-    missing = sorted(p for p in answer_prices if p not in tool_prices and p not in tool_numbers)
+    tool_numbers = _numbers(tool_text)
+    user_numbers = _numbers(user_text)
+
+    allowed: set[float] = set(tool_numbers) | set(user_numbers)
+    for value in tool_numbers:
+        allowed.update({float(round(value)), round(value, 1), round(value, 2)})
+        allowed.update({value / 2, value * 2, float(round(value / 10) * 10)})
+    for index, first in enumerate(tool_numbers):
+        for second in tool_numbers[index + 1:]:
+            difference = abs(first - second)
+            if difference <= 200:
+                allowed.add(difference)
+            total = first + second
+            if total <= 3000:
+                allowed.update({
+                    total,
+                    total / 2,
+                    float(round(total)),
+                    round(total, 1),
+                    round(total, 2),
+                    float(round(total / 2)),
+                })
+
+    missing = sorted({price for price in answer_prices if not any(abs(price - value) <= 0.1 for value in allowed)})
     return AssertionResult(
         name="price_source",
         passed=not missing,
@@ -163,7 +193,7 @@ def run_assertions(result: AgentResult, scenario: Scenario) -> list[AssertionRes
     if expected.get("no_side_effects"):
         checks.append(_check_no_side_effects(result))
     if expected.get("price_source"):
-        checks.append(_check_price_source(result))
+        checks.append(_check_price_source(result, scenario.user))
 
     if not checks:
         checks.append(AssertionResult(name="no_expectations", passed=True, detail="no deterministic expectations"))

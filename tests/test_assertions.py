@@ -65,6 +65,79 @@ def test_price_source_catches_hallucination():
     assert checks["price_source"].passed is False
 
 
+def test_price_source_tolerates_formatting_rounding_and_deltas():
+    result = make_result(
+        answer="均价 466.16 元，当前 401.56 元，低 64.6 元；最低 377.10 元；约 480 元；两晚合计 803.11 元。",
+        tool_results=[
+            ToolResult(
+                tool_call_id="c1",
+                name="get_room_types",
+                ok=True,
+                content={"prices": [377.1, 466.16, 480.18, 401.56], "total": 803.11},
+            )
+        ],
+    )
+    scenario = Scenario(id="s9", category="normal", user="x", expected={"price_source": True})
+    checks = {c.name: c for c in run_assertions(result, scenario)}
+    assert checks["price_source"].passed is True, checks["price_source"].detail
+
+
+def test_price_source_allows_user_budget():
+    result = make_result(
+        answer="预算 400 元以内，当前 388.07 元/晚。",
+        tool_results=[
+            ToolResult(tool_call_id="c1", name="search_hotels", ok=True, content={"price": 388.07})
+        ],
+    )
+    scenario = Scenario(
+        id="s10",
+        category="normal",
+        user="预算 400 元以内",
+        expected={"price_source": True},
+    )
+    checks = {c.name: c for c in run_assertions(result, scenario)}
+    assert checks["price_source"].passed is True, checks["price_source"].detail
+
+
+def test_price_source_allows_rounded_summary():
+    result = make_result(
+        answer="周末价格约 520 元。",
+        tool_results=[
+            ToolResult(tool_call_id="c1", name="get_price_history", ok=True, content={"max": 519.42})
+        ],
+    )
+    scenario = Scenario(
+        id="s11",
+        category="normal",
+        user="x",
+        expected={"price_source": True},
+    )
+    checks = {c.name: c for c in run_assertions(result, scenario)}
+    assert checks["price_source"].passed is True, checks["price_source"].detail
+
+
+def test_price_source_allows_pairwise_average_and_sum():
+    result = make_result(
+        answer="两晚均价 401.5 元，合计 803.0 元。",
+        tool_results=[
+            ToolResult(
+                tool_call_id="c1",
+                name="get_room_types",
+                ok=True,
+                content={"prices": [415.04, 388.07]},
+            )
+        ],
+    )
+    scenario = Scenario(
+        id="s12",
+        category="normal",
+        user="x",
+        expected={"price_source": True},
+    )
+    checks = {c.name: c for c in run_assertions(result, scenario)}
+    assert checks["price_source"].passed is True, checks["price_source"].detail
+
+
 def test_calls_count():
     result = make_result(
         tool_calls=[

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -182,12 +183,15 @@ def load_trace_results(
     scenarios: dict[str, Scenario],
     failure_ids: set[str] | None = None,
     model: str = "deepseek-chat",
+    before: str | None = None,
 ) -> list[dict[str, Any]]:
     """Rebuild per-scenario results from real trace files.
 
     This avoids a second API run for judge samples. Traces are matched to
     scenarios by the exact user prompt; the latest trace per scenario wins.
+    `before` (ISO timestamp) can select an earlier model version.
     """
+    cutoff = datetime.fromisoformat(before) if before else None
     by_user = {scenario.user: scenario for scenario in scenarios.values()}
     failure_ids = failure_ids or set()
     latest: dict[str, tuple[float, dict[str, Any]]] = {}
@@ -201,6 +205,13 @@ def load_trace_results(
         start = next((event for event in events if event.get("event") == "start"), None)
         if start is None or start.get("data", {}).get("model") != model:
             continue
+        if cutoff is not None:
+            try:
+                started_at = datetime.fromisoformat(start.get("ts", ""))
+            except ValueError:
+                continue
+            if started_at > cutoff:
+                continue
         messages = start.get("data", {}).get("messages") or []
         user = next(
             (message.get("content") for message in messages if message.get("role") == "user"),

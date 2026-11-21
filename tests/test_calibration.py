@@ -164,16 +164,23 @@ def test_write_label_and_pair_csv(tmp_path):
     assert "参考 A" in pair_text
 
 
-def _write_trace(path, model: str, user: str, answer: str) -> None:
+def _write_trace(
+    path,
+    model: str,
+    user: str,
+    answer: str,
+    ts: str = "2026-11-21T06:00:00+00:00",
+) -> None:
     events = [
         {
+            "ts": ts,
             "event": "start",
             "data": {
                 "model": model,
                 "messages": [{"role": "user", "content": user}],
             },
         },
-        {"event": "final", "data": {"answer": answer}},
+        {"ts": ts, "event": "final", "data": {"answer": answer}},
     ]
     path.write_text(
         "\n".join(json.dumps(event, ensure_ascii=False) for event in events) + "\n",
@@ -201,3 +208,35 @@ def test_load_trace_results_matches_user_and_filters_model(tmp_path):
     assert rows[0]["scenario_id"] == "a"
     assert rows[0]["answer"] == "真实 A"
     assert rows[0]["passed"] is False
+
+
+def test_load_trace_results_before_cutoff(tmp_path):
+    scenarios = {
+        "a": Scenario(id="a", category="normal", user="查 A", script=[{"final": "参考 A"}]),
+    }
+    traces = tmp_path / "traces"
+    traces.mkdir()
+    _write_trace(
+        traces / "old.jsonl",
+        "deepseek-chat",
+        "查 A",
+        "旧回答",
+        ts="2026-11-21T06:00:00+00:00",
+    )
+    _write_trace(
+        traces / "new.jsonl",
+        "deepseek-chat",
+        "查 A",
+        "新回答",
+        ts="2026-11-21T06:30:00+00:00",
+    )
+
+    rows = load_trace_results(
+        traces,
+        scenarios,
+        model="deepseek-chat",
+        before="2026-11-21T06:15:00+00:00",
+    )
+
+    assert len(rows) == 1
+    assert rows[0]["answer"] == "旧回答"

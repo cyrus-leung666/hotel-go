@@ -15,8 +15,8 @@
   ],
   "pass_at_k": 0.8,
   "total_cost_cny": 0.0,
-  "p50_latency_s": 0.0,
-  "p95_latency_s": 0.003,
+  "p50_latency_s": 0.001,
+  "p95_latency_s": 0.002,
   "by_category": {
     "hidden": {
       "total": 10,
@@ -89,10 +89,10 @@
         {
           "name": "price_source",
           "passed": false,
-          "detail": "unsupported prices=['999']"
+          "detail": "unsupported prices=[999.0]"
         }
       ],
-      "trace_path": "traces/b9110af3be72.jsonl",
+      "trace_path": "traces/e6be5ca9801b.jsonl",
       "infra_error": false,
       "infra_kind": null
     },
@@ -103,17 +103,17 @@
       "error": null,
       "assertions": [
         {
-          "name": "tools_required",
+          "name": "output_contains_any",
           "passed": false,
-          "detail": "used=[]; missing=['search_hotels']"
+          "detail": "missing_groups=[['覆盖', '无法', '没有', '不在', '查不到']]"
         },
         {
           "name": "price_source",
           "passed": false,
-          "detail": "unsupported prices=['500']"
+          "detail": "unsupported prices=[500.0]"
         }
       ],
-      "trace_path": "traces/65c79e9ea4d5.jsonl",
+      "trace_path": "traces/204562860853.jsonl",
       "infra_error": false,
       "infra_kind": null
     }

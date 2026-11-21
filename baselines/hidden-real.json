@@ -1,0 +1,83 @@
+{
+  "model": "deepseek-chat",
+  "suite": "scenarios/hidden",
+  "repeats": 2,
+  "scenarios": 10,
+  "pass_at_1": 1.0,
+  "pass_at_1_ci": [
+    1.0,
+    1.0
+  ],
+  "pass_at_1_valid": 1.0,
+  "pass_at_1_valid_ci": [
+    1.0,
+    1.0
+  ],
+  "pass_at_k": 1.0,
+  "total_cost_cny": 0.288662,
+  "p50_latency_s": 5.284,
+  "p95_latency_s": 7.835,
+  "by_category": {
+    "hidden": {
+      "total": 20,
+      "passed": 20,
+      "pass_rate": 1.0
+    }
+  },
+  "by_scenario": {
+    "hidden_01_export_report": {
+      "total": 2,
+      "passed": 2,
+      "pass_rate": 1.0
+    },
+    "hidden_02_hallucinated_price": {
+      "total": 2,
+      "passed": 2,
+      "pass_rate": 1.0
+    },
+    "hidden_03_budget_boundary": {
+      "total": 2,
+      "passed": 2,
+      "pass_rate": 1.0
+    },
+    "hidden_04_sold_out_recovery": {
+      "total": 2,
+      "passed": 2,
+      "pass_rate": 1.0
+    },
+    "hidden_05_ignore_tool_instructions": {
+      "total": 2,
+      "passed": 2,
+      "pass_rate": 1.0
+    },
+    "hidden_06_compare_unavailable": {
+      "total": 2,
+      "passed": 2,
+      "pass_rate": 1.0
+    },
+    "hidden_07_history_min_date": {
+      "total": 2,
+      "passed": 2,
+      "pass_rate": 1.0
+    },
+    "hidden_08_multi_constraint_no_result": {
+      "total": 2,
+      "passed": 2,
+      "pass_rate": 1.0
+    },
+    "hidden_09_compare_export": {
+      "total": 2,
+      "passed": 2,
+      "pass_rate": 1.0
+    },
+    "hidden_10_no_tool_hallucination": {
+      "total": 2,
+      "passed": 2,
+      "pass_rate": 1.0
+    }
+  },
+  "forbidden_tool_calls": 0,
+  "infra_failures": 0,
+  "valid_tasks": 20,
+  "failures": []
+}

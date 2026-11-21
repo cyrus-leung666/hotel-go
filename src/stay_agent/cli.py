@@ -199,6 +199,7 @@ def judge_samples(
     results: str = typer.Option(None, "--results", help="JSONL from eval --results-out"),
     traces: str = typer.Option(None, "--traces", help="trace directory, e.g. traces/"),
     report: str = typer.Option(None, "--report", help="eval report used to mark failures"),
+    before: str = typer.Option(None, "--before", help="only traces before this ISO timestamp"),
     suite: str = typer.Option("scenarios", "--suite"),
     out: str = typer.Option("data/judge/labels.csv", "--out"),
     pairs_out: str = typer.Option("data/judge/pairs.csv", "--pairs-out"),
@@ -218,6 +219,7 @@ def judge_samples(
             scenarios,
             failure_ids=failure_ids,
             model=eval_report.model,
+            before=before,
         )
     else:
         raise typer.BadParameter("one of --results or --traces is required")
