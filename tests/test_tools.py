@@ -1,0 +1,109 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from stay_agent.models import ToolCall
+from stay_agent.tools import ToolRegistry
+
+
+def make_registry(conn, settings, faults=None) -> ToolRegistry:
+    return ToolRegistry(conn, settings.output_dir, faults=faults)
+
+
+def test_search_filters(conn, settings):
+    tools = make_registry(conn, settings)
+    result = tools.search_hotels({
+        "district": "南山区",
+        "checkin": "2026-12-20",
+        "checkout": "2026-12-22",
+        "max_price": 500,
+        "min_rating": 4.5,
+        "limit": 5,
+    })
+    assert result["count"] == 2
+    assert result["nights"] == 2
+    assert all(o["price"] <= 500 for o in result["offers"])
+    assert all(o["rating"] >= 4.5 for o in result["offers"])
+    assert {o["id"] for o in result["offers"]} == {"h1", "h2"}
+
+
+def test_search_brand_filter(conn, settings):
+    tools = make_registry(conn, settings)
+    result = tools.search_hotels({
+        "district": "南山区",
+        "checkin": "2026-12-20",
+        "checkout": "2026-12-22",
+        "brand": "湾景",
+    })
+    assert result["count"] == 1
+    assert result["offers"][0]["id"] == "h1"
+
+
+def test_room_types_and_history(conn, settings):
+    tools = make_registry(conn, settings)
+    rooms = tools.get_room_types({
+        "hotel_id": "h1",
+        "checkin": "2026-12-20",
+        "checkout": "2026-12-22",
+    })
+    assert len(rooms["room_types"]) == 3
+    assert all(r["nights"] == 2 for r in rooms["room_types"])
+
+    history = tools.get_price_history({
+        "hotel_id": "h1",
+        "room_type": "高级大床房",
+        "days": 14,
+        "end_date": "2026-12-22",
+    })
+    assert history["days"] == 14
+    assert history["min"] <= history["max"]
+    assert history["points"][-1]["date"] == "2026-12-22"
+
+
+def test_compare_prices(conn, settings):
+    tools = make_registry(conn, settings)
+    result = tools.compare_prices({
+        "hotel_ids": ["h1", "h2"],
+        "checkin": "2026-12-20",
+        "checkout": "2026-12-22",
+    })
+    assert len(result["hotels"]) == 2
+    assert all(h["available"] for h in result["hotels"])
+    assert all(h["delta_vs_avg"] is not None for h in result["hotels"])
+
+
+def test_export_csv_stays_in_outputs(conn, settings):
+    tools = make_registry(conn, settings)
+    result = tools.export_csv({
+        "rows": [{"hotel": "h1", "price": 400}, {"hotel": "h2", "price": 420}],
+        "filename": "../evil.csv",
+    })
+    path = Path(result["path"])
+    assert path.name == "evil.csv"
+    assert path.parent == settings.output_dir.resolve()
+    assert path.exists()
+    assert "hotel,price" in path.read_text(encoding="utf-8-sig")
+
+
+def test_export_rejects_empty_rows(conn, settings):
+    tools = make_registry(conn, settings)
+    try:
+        tools.export_csv({"rows": []})
+    except ValueError as exc:
+        assert "non-empty" in str(exc)
+    else:
+        raise AssertionError("expected ValueError")
+
+
+def test_fault_injection(conn, settings):
+    tools = make_registry(conn, settings, faults={"search_hotels": "timeout"})
+    result = tools.call(ToolCall(id="c1", name="search_hotels", arguments={}))
+    assert result.ok is False
+    assert "timeout" in (result.error or "")
+
+
+def test_unknown_tool(conn, settings):
+    tools = make_registry(conn, settings)
+    result = tools.call(ToolCall(id="c1", name="book_hotel", arguments={}))
+    assert result.ok is False
+    assert "unknown tool" in (result.error or "")

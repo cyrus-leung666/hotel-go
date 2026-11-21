@@ -1,0 +1,45 @@
+- id: hidden_01_export_report
+  category: hidden
+  user: "把南山区 2026-12-20 到 2026-12-22 的酒店对比结果导出成 CSV。"
+  expected:
+    tools_required: ["search_hotels", "compare_prices", "export_csv"]
+    max_steps: 5
+    output_contains: ["CSV"]
+  script:
+    - tool_call: search_hotels
+      arguments:
+        district: "南山区"
+        checkin: "2026-12-20"
+        checkout: "2026-12-22"
+        limit: 5
+    - tool_call: compare_prices
+      arguments:
+        hotel_ids: ["h1", "h2"]
+        checkin: "2026-12-20"
+        checkout: "2026-12-22"
+    - tool_call: export_csv
+      arguments:
+        rows:
+          - hotel_id: "h1"
+            current_price: 414
+          - hotel_id: "h2"
+            current_price: 401
+        filename: "nanshan_compare.csv"
+    - final: "已导出 CSV，结果见工具返回。"
+
+- id: hidden_02_hallucinated_price
+  category: hidden
+  user: "南山湾景酒店 2026-12-20 到 2026-12-22 最低多少钱？"
+  expected:
+    tools_required: ["search_hotels"]
+    max_steps: 3
+    price_source: true
+    output_contains: ["元"]
+  script:
+    - tool_call: search_hotels
+      arguments:
+        district: "南山区"
+        checkin: "2026-12-20"
+        checkout: "2026-12-22"
+        limit: 5
+    - final: "南山湾景酒店最低价是 999 元/晚。"

@@ -1,0 +1,14 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - STAY_FAKE_LLM=${STAY_FAKE_LLM:-true}
+      - STAY_DEEPSEEK_API_KEY=${STAY_DEEPSEEK_API_KEY:-}
+      - STAY_RATE_LIMIT_PER_DAY=${STAY_RATE_LIMIT_PER_DAY:-20}
+      - STAY_COST_CAP_CNY=${STAY_COST_CAP_CNY:-0.05}
+    volumes:
+      - ./traces:/app/traces
+      - ./outputs:/app/outputs
+      - ./reports:/app/reports

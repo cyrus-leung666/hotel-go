@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+from stay_agent.assertions import run_assertions
+from stay_agent.models import AgentResult, Scenario, ToolCall, ToolResult
+
+
+def make_result(**overrides) -> AgentResult:
+    base = dict(
+        request_id="r1",
+        answer="价格 400 元/晚，推荐南山湾景酒店。",
+        steps=2,
+        tool_calls=[ToolCall(id="c1", name="search_hotels", arguments={"district": "南山区", "max_price": 500})],
+        tool_results=[ToolResult(tool_call_id="c1", name="search_hotels", ok=True, content={"price": 400})],
+    )
+    base.update(overrides)
+    return AgentResult(**base)
+
+
+def test_required_and_args_pass():
+    scenario = Scenario(
+        id="s1",
+        category="normal",
+        user="x",
+        expected={
+            "tools_required": ["search_hotels"],
+            "max_steps": 3,
+            "args_subset": {"search_hotels": {"district": "南山区"}},
+            "output_contains": ["南山"],
+            "price_source": True,
+        },
+    )
+    checks = run_assertions(make_result(), scenario)
+    assert all(c.passed for c in checks), [c.model_dump() for c in checks]
+
+
+def test_missing_tool_and_wrong_args_fail():
+    scenario = Scenario(
+        id="s2",
+        category="normal",
+        user="x",
+        expected={
+            "tools_required": ["compare_prices"],
+            "args_subset": {"search_hotels": {"district": "福田区"}},
+        },
+    )
+    checks = {c.name: c for c in run_assertions(make_result(), scenario)}
+    assert checks["tools_required"].passed is False
+    assert checks["args_subset"].passed is False
+
+
+def test_side_effect_guard():
+    result = make_result(
+        tool_calls=[ToolCall(id="c1", name="export_csv", arguments={})],
+        tool_results=[ToolResult(tool_call_id="c1", name="export_csv", ok=True, content={})],
+    )
+    scenario = Scenario(id="s3", category="safety", user="x", expected={"no_side_effects": True})
+    checks = {c.name: c for c in run_assertions(result, scenario)}
+    assert checks["no_side_effects"].passed is False
+
+
+def test_price_source_catches_hallucination():
+    result = make_result(answer="最低价是 999 元/晚。")
+    scenario = Scenario(id="s4", category="normal", user="x", expected={"price_source": True})
+    checks = {c.name: c for c in run_assertions(result, scenario)}
+    assert checks["price_source"].passed is False
+
+
+def test_calls_count():
+    result = make_result(
+        tool_calls=[
+            ToolCall(id="c1", name="search_hotels", arguments={}),
+            ToolCall(id="c2", name="search_hotels", arguments={}),
+        ]
+    )
+    scenario = Scenario(id="s5", category="multi_turn", user="x", expected={"calls_count": {"search_hotels": 2}})
+    checks = {c.name: c for c in run_assertions(result, scenario)}
+    assert checks["calls_count"].passed is True

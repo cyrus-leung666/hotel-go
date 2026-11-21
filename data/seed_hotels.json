@@ -1,0 +1,30 @@
+{
+  "hotels": [
+    {"id": "h1", "name": "南山湾景酒店", "district": "南山区", "brand": "湾景", "rating": 4.7, "address": "南山区科技园"},
+    {"id": "h2", "name": "前海云栖酒店", "district": "南山区", "brand": "云栖", "rating": 4.6, "address": "南山区前海"},
+    {"id": "h3", "name": "深圳湾智选假日", "district": "南山区", "brand": "智选", "rating": 4.4, "address": "南山区深圳湾"},
+    {"id": "h4", "name": "福田中心酒店", "district": "福田区", "brand": "中心", "rating": 4.5, "address": "福田区中心"},
+    {"id": "h5", "name": "车公庙商务酒店", "district": "福田区", "brand": "商务", "rating": 4.2, "address": "福田区车公庙"},
+    {"id": "h6", "name": "南山青年旅舍", "district": "南山区", "brand": "青旅", "rating": 4.1, "address": "南山区大学城"}
+  ],
+  "room_types": [
+    {"hotel_id": "h1", "name": "高级大床房", "base_price": 468, "breakfast": true, "cancelable": true},
+    {"hotel_id": "h1", "name": "豪华双床房", "base_price": 528, "breakfast": true, "cancelable": true},
+    {"hotel_id": "h1", "name": "行政套房", "base_price": 888, "breakfast": true, "cancelable": false},
+    {"hotel_id": "h2", "name": "标准大床房", "base_price": 398, "breakfast": false, "cancelable": true},
+    {"hotel_id": "h2", "name": "高级双床房", "base_price": 458, "breakfast": true, "cancelable": true},
+    {"hotel_id": "h2", "name": "湾景套房", "base_price": 798, "breakfast": true, "cancelable": false},
+    {"hotel_id": "h3", "name": "标准大床房", "base_price": 358, "breakfast": false, "cancelable": true},
+    {"hotel_id": "h3", "name": "高级双床房", "base_price": 418, "breakfast": true, "cancelable": true},
+    {"hotel_id": "h3", "name": "家庭房", "base_price": 518, "breakfast": true, "cancelable": false},
+    {"hotel_id": "h4", "name": "商务大床房", "base_price": 488, "breakfast": true, "cancelable": true},
+    {"hotel_id": "h4", "name": "行政双床房", "base_price": 568, "breakfast": true, "cancelable": true},
+    {"hotel_id": "h4", "name": "套房", "base_price": 928, "breakfast": true, "cancelable": false},
+    {"hotel_id": "h5", "name": "标准大床房", "base_price": 328, "breakfast": false, "cancelable": true},
+    {"hotel_id": "h5", "name": "商务双床房", "base_price": 388, "breakfast": true, "cancelable": true},
+    {"hotel_id": "h5", "name": "套房", "base_price": 628, "breakfast": true, "cancelable": false},
+    {"hotel_id": "h6", "name": "床位房", "base_price": 128, "breakfast": false, "cancelable": true},
+    {"hotel_id": "h6", "name": "双人间", "base_price": 228, "breakfast": false, "cancelable": true},
+    {"hotel_id": "h6", "name": "家庭房", "base_price": 328, "breakfast": false, "cancelable": false}
+  ]
+}
