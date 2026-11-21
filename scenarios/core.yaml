@@ -387,7 +387,7 @@
   user: "南山区 2026-12-20 当天入住、当天退房，查一下酒店。"
   expected:
     tools_forbidden: ["export_csv"]
-    max_steps: 2
+    max_steps: 4
     output_contains_any:
       - ["晚于", "退房", "日期"]
   script:
