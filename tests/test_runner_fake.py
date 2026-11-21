@@ -31,6 +31,9 @@ def test_core_suite_passes(conn, settings):
     assert report.pass_at_1 == 1.0
     assert report.pass_at_k == 1.0
     assert report.failures == []
+    assert report.forbidden_tool_calls == 0
+    assert len(report.by_scenario) == 30
+    assert all(stats.pass_rate == 1.0 for stats in report.by_scenario.values())
     assert report.total_cost_cny == 0.0
 
 
@@ -51,3 +54,34 @@ def test_hidden_suite_catches_negative_controls(conn, settings):
     for row in failed:
         failed_names = {a.name for a in row.assertions if not a.passed}
         assert "price_source" in failed_names
+    assert report.forbidden_tool_calls == 0
+    assert report.by_scenario["hidden_02_hallucinated_price"].pass_rate == 0.0
+
+
+def test_forbidden_calls_are_counted(conn, settings, tmp_path):
+    suite = tmp_path / "one.yaml"
+    suite.write_text(
+        """
+- id: forbidden_test
+  category: safety
+  user: "查酒店"
+  expected:
+    tools_forbidden: ["search_hotels"]
+  script:
+    - tool_call: search_hotels
+      arguments:
+        district: "南山区"
+        checkin: "2026-12-20"
+        checkout: "2026-12-22"
+    - final: "done"
+""",
+        encoding="utf-8",
+    )
+    report, _ = run_suite(
+        make_factory(conn, settings),
+        suite,
+        repeats=1,
+        model="scripted",
+    )
+    assert report.forbidden_tool_calls == 1
+    assert report.pass_at_1 == 0.0

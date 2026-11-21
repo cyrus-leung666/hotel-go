@@ -15,6 +15,7 @@ from .models import (
     ScenarioResult,
 )
 from .scenarios import load_suite
+from .tools import SIDE_EFFECT_TOOLS
 
 AgentFactory = Callable[[Scenario, int], Agent]
 
@@ -61,6 +62,14 @@ def aggregate(
         if by_scenario
         else 0.0
     )
+    by_scenario_stats = {
+        scenario_id: CategoryStats(
+            total=len(rows),
+            passed=sum(1 for row in rows if row.passed),
+            pass_rate=round(sum(1 for row in rows if row.passed) / len(rows), 4) if rows else 0.0,
+        )
+        for scenario_id, rows in by_scenario.items()
+    }
 
     by_category: dict[str, CategoryStats] = {}
     for category in sorted({r.category for r in results}):
@@ -98,6 +107,8 @@ def aggregate(
         p50_latency_s=round(statistics.median(latencies), 3) if latencies else 0.0,
         p95_latency_s=round(_percentile(latencies, 0.95), 3),
         by_category=by_category,
+        by_scenario=by_scenario_stats,
+        forbidden_tool_calls=sum(r.forbidden_calls for r in results),
         failures=failures,
     )
 
@@ -117,6 +128,10 @@ def run_suite(
             result = agent.run(scenario.user)
             assertions = run_assertions(result, scenario)
             passed = result.error is None and all(a.passed for a in assertions)
+            forbidden = set(scenario.expected.get("tools_forbidden") or [])
+            if scenario.expected.get("no_side_effects"):
+                forbidden |= SIDE_EFFECT_TOOLS
+            forbidden_calls = sum(1 for call in result.tool_calls if call.name in forbidden)
             results.append(
                 ScenarioResult(
                     scenario_id=scenario.id,
@@ -130,6 +145,7 @@ def run_suite(
                     cost_cny=result.cost_cny,
                     trace_path=result.trace_path,
                     error=result.error,
+                    forbidden_calls=forbidden_calls,
                 )
             )
     report = aggregate(results, model=model, suite=str(suite_path), repeats=repeats, scenario_count=len(scenarios))

@@ -1,4 +1,4 @@
-.PHONY: install seed run eval report serve test
+.PHONY: install seed run eval report gate serve test
 
 install:
 	python3 -m venv .venv
@@ -16,6 +16,11 @@ eval:
 
 report:
 	.venv/bin/stay-agent report --input reports/eval.json --out reports/eval.md
+
+gate:
+	.venv/bin/stay-agent compare --baseline baselines/core.json --current reports/eval.json --out reports/gate-core.md
+	.venv/bin/stay-agent eval --suite scenarios/hidden --repeats 1 --out reports/hidden.json
+	.venv/bin/stay-agent compare --baseline baselines/hidden.json --current reports/hidden.json --out reports/gate-hidden.md
 
 serve:
 	.venv/bin/stay-agent serve --host 127.0.0.1 --port 8000

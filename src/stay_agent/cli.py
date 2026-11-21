@@ -9,6 +9,8 @@ import typer
 from .agent import Agent
 from .config import Settings
 from .db import connect, seed
+from .gate import compare_reports as gate_compare
+from .gate import write_gate_markdown
 from .llm import DeepSeekClient, ScriptedLLM
 from .report import load_report, write_markdown
 from .runner import run_suite
@@ -144,6 +146,30 @@ def report(
     """Render a JSON report as Markdown."""
     path = write_markdown(load_report(input), out)
     typer.echo(f"wrote: {path}")
+
+
+@app.command("compare")
+def compare(
+    baseline: str = typer.Option("baselines/core.json", "--baseline"),
+    current: str = typer.Option("reports/eval.json", "--current"),
+    tolerance: float = typer.Option(0.0, "--tolerance", min=0.0, max=1.0),
+    max_cost_per_task: float = typer.Option(0.05, "--max-cost-per-task", min=0.0),
+    out: str = typer.Option("reports/gate.md", "--out"),
+) -> None:
+    """Compare a current report with a locked baseline; exit 1 on regression."""
+    result = gate_compare(
+        load_report(baseline),
+        load_report(current),
+        tolerance=tolerance,
+        max_cost_per_task_cny=max_cost_per_task,
+    )
+    path = write_gate_markdown(result, out)
+    typer.echo(
+        f"gate={'PASS' if result.passed else 'FAIL'} "
+        f"checks={len(result.checks)} new_failures={len(result.new_failures)} -> {path}"
+    )
+    if not result.passed:
+        raise typer.Exit(code=1)
 
 
 @app.command()

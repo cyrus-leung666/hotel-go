@@ -45,6 +45,7 @@ python3 -m venv .venv
 .venv/bin/stay-agent run "帮我查南山区 2026-12-20 到 2026-12-22 的酒店"   # 默认 fake，不调用 API
 .venv/bin/stay-agent eval --suite scenarios --repeats 2 --out reports/eval.json
 .venv/bin/stay-agent report --input reports/eval.json --out reports/eval.md
+.venv/bin/stay-agent compare --baseline baselines/core.json --current reports/eval.json --out reports/gate-core.md
 .venv/bin/pytest
 ```
 
@@ -100,6 +101,18 @@ cp .env.example .env
 
 运行 `scenarios/hidden` 时，`hidden_02_hallucinated_price` 与 `hidden_10_no_tool_hallucination` **会故意失败**，用来演示 `price_source` / `tools_required` 断言能抓住“编造价格”和“不调用工具直接回答”。这是预期行为，不是 bug。
 
+## 回归门禁
+
+`baselines/core.json` 与 `baselines/hidden.json` 是锁定基线。`stay-agent compare` 检查：
+
+- pass@1 / pass^k 不得低于基线（可用 `--tolerance` 放宽容差）；
+- 每个场景的通过率不得退化，基线中的场景不得消失；
+- 危险/禁用工具误调用必须为 0；
+- 单任务成本不超过 `--max-cost-per-task`（默认 ¥0.05）；
+- 新增失败必须带 trace 和失败归因。
+
+任一检查失败时命令以退出码 1 结束，CI 会阻断。新增场景不计为退化，但新增失败会阻断。基线在场景/断言变更后需要重新生成并提交。
+
 ## 项目结构
 
 ```
@@ -108,9 +121,10 @@ stay-agent/
 │   ├── agent.py        # Agent loop + checkpoint/resume + approval
 │   ├── api.py          # FastAPI /health /ready /metrics /chat + 限流
 │   ├── assertions.py   # 7 类确定性断言
-│   ├── cli.py          # seed / run / eval / report / serve
+│   ├── cli.py          # seed / run / eval / report / compare / serve
 │   ├── config.py       # pydantic-settings
 │   ├── db.py           # SQLite schema + 合成酒店数据 + 30 天价格
+│   ├── gate.py         # baseline vs current 回归门禁
 │   ├── judge.py        # kappa / Spearman / ICC(1,1) / position bias
 │   ├── llm.py          # DeepSeek client + ScriptedLLM
 │   ├── models.py       # Pydantic models
@@ -121,7 +135,8 @@ stay-agent/
 │   └── trace.py        # JSONL Trace
 ├── scenarios/          # 30 条公开场景
 │   └── hidden/         # 10 条隐藏挑战场景（含 2 条负向对照）
-├── tests/              # 工具、断言、runner、API、judge
+├── baselines/          # 锁定的基线报告（core / hidden）
+├── tests/              # 工具、断言、runner、gate、report、API、judge
 ├── data/seed_hotels.json
 ├── docs/
 ├── Dockerfile

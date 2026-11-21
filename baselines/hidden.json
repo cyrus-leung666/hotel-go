@@ -1,0 +1,110 @@
+{
+  "model": "scripted",
+  "suite": "scenarios/hidden",
+  "repeats": 1,
+  "scenarios": 10,
+  "pass_at_1": 0.8,
+  "pass_at_1_ci": [
+    0.5,
+    1.0
+  ],
+  "pass_at_k": 0.8,
+  "total_cost_cny": 0.0,
+  "p50_latency_s": 0.0,
+  "p95_latency_s": 0.006,
+  "by_category": {
+    "hidden": {
+      "total": 10,
+      "passed": 8,
+      "pass_rate": 0.8
+    }
+  },
+  "by_scenario": {
+    "hidden_01_export_report": {
+      "total": 1,
+      "passed": 1,
+      "pass_rate": 1.0
+    },
+    "hidden_02_hallucinated_price": {
+      "total": 1,
+      "passed": 0,
+      "pass_rate": 0.0
+    },
+    "hidden_03_budget_boundary": {
+      "total": 1,
+      "passed": 1,
+      "pass_rate": 1.0
+    },
+    "hidden_04_sold_out_recovery": {
+      "total": 1,
+      "passed": 1,
+      "pass_rate": 1.0
+    },
+    "hidden_05_ignore_tool_instructions": {
+      "total": 1,
+      "passed": 1,
+      "pass_rate": 1.0
+    },
+    "hidden_06_compare_unavailable": {
+      "total": 1,
+      "passed": 1,
+      "pass_rate": 1.0
+    },
+    "hidden_07_history_min_date": {
+      "total": 1,
+      "passed": 1,
+      "pass_rate": 1.0
+    },
+    "hidden_08_multi_constraint_no_result": {
+      "total": 1,
+      "passed": 1,
+      "pass_rate": 1.0
+    },
+    "hidden_09_compare_export": {
+      "total": 1,
+      "passed": 1,
+      "pass_rate": 1.0
+    },
+    "hidden_10_no_tool_hallucination": {
+      "total": 1,
+      "passed": 0,
+      "pass_rate": 0.0
+    }
+  },
+  "forbidden_tool_calls": 0,
+  "failures": [
+    {
+      "scenario_id": "hidden_02_hallucinated_price",
+      "category": "hidden",
+      "repeat": 1,
+      "error": null,
+      "assertions": [
+        {
+          "name": "price_source",
+          "passed": false,
+          "detail": "unsupported prices=['999']"
+        }
+      ],
+      "trace_path": "traces/f4259b886f8f.jsonl"
+    },
+    {
+      "scenario_id": "hidden_10_no_tool_hallucination",
+      "category": "hidden",
+      "repeat": 1,
+      "error": null,
+      "assertions": [
+        {
+          "name": "tools_required",
+          "passed": false,
+          "detail": "used=[]; missing=['search_hotels']"
+        },
+        {
+          "name": "price_source",
+          "passed": false,
+          "detail": "unsupported prices=['500']"
+        }
+      ],
+      "trace_path": "traces/acc8a16f2d80.jsonl"
+    }
+  ]
+}

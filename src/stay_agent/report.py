@@ -24,6 +24,7 @@ def render_markdown(report: EvalReport) -> str:
     lines.append("|---|---|")
     lines.append(f"| pass@1 | {report.pass_at_1:.1%}（95% CI {report.pass_at_1_ci[0]:.1%}–{report.pass_at_1_ci[1]:.1%}） |")
     lines.append(f"| pass^k（k={report.repeats}，全部通过） | {report.pass_at_k:.1%} |")
+    lines.append(f"| 危险工具误调用 | {report.forbidden_tool_calls}（目标 0） |")
     lines.append(f"| 总成本 | ¥{report.total_cost_cny:.4f} |")
     lines.append(f"| P50 延迟 | {report.p50_latency_s:.2f}s |")
     lines.append(f"| P95 延迟 | {report.p95_latency_s:.2f}s |")

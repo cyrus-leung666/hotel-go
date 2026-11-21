@@ -69,12 +69,22 @@
 
 ## 回归门禁
 
-CI 中跑 `stay-agent eval --suite scenarios --repeats 2`。发布门禁建议：
+基线锁定在 `baselines/core.json`（30 条公开 × 2 次）与 `baselines/hidden.json`（10 条隐藏 × 1 次）。CI 在评测后运行：
 
-- 核心场景不得比基线退化；
-- 危险工具误调用 = 0；
-- 单任务成本不超过预算；
-- 新增 fail 必须附 trace 和失败归因。
+```bash
+stay-agent compare --baseline baselines/core.json --current reports/eval.json --out reports/gate-core.md
+stay-agent compare --baseline baselines/hidden.json --current reports/hidden.json --out reports/gate-hidden.md
+```
+
+检查项：
+
+- pass@1 / pass^k 不得低于基线（`--tolerance` 可放宽容差）；
+- 每个场景通过率不得退化，基线场景不得消失；
+- 危险/禁用工具误调用 = 0；
+- 单任务成本 ≤ `--max-cost-per-task`（默认 ¥0.05）；
+- 新增失败必须附 trace 和失败归因。
+
+任一失败返回退出码 1。新增场景不计为退化；场景/断言变更后需重新生成基线并提交。
 
 ## 隐藏集与污染
 
