@@ -26,8 +26,8 @@ def test_core_suite_passes(conn, settings):
         repeats=2,
         model="scripted",
     )
-    assert report.scenarios == 11
-    assert len(results) == 22
+    assert report.scenarios == 30
+    assert len(results) == 60
     assert report.pass_at_1 == 1.0
     assert report.pass_at_k == 1.0
     assert report.failures == []
