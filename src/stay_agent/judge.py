@@ -142,9 +142,8 @@ class LLMJudge:
         )
         response = self.llm.chat([{"role": "user", "content": prompt}], [])
         text = response.content or "{}"
-        try:
-            data = json.loads(text)
-        except json.JSONDecodeError:
+        data = _load_json_object(text)
+        if data is None:
             data = {"score": None, "rationale": text}
         return data
 
@@ -171,18 +170,36 @@ def calibrate(judge_scores: Sequence[float], human_scores: Sequence[float]) -> d
 _CHOICE_RE = re.compile(r"\b([AB])\b", re.IGNORECASE)
 
 
+def _load_json_object(text: str) -> dict[str, Any] | None:
+    """Parse JSON, tolerating Markdown code fences and surrounding prose."""
+    text = (text or "").strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+    try:
+        data = json.loads(text)
+        return data if isinstance(data, dict) else None
+    except json.JSONDecodeError:
+        match = re.search(r"\{.*\}", text, re.DOTALL)
+        if match:
+            try:
+                data = json.loads(match.group(0))
+                return data if isinstance(data, dict) else None
+            except json.JSONDecodeError:
+                return None
+    return None
+
+
 def parse_choice(text: str) -> str:
     """Parse an LLM pairwise judgment into 'A', 'B' or 'tie'."""
     text = (text or "").strip()
-    try:
-        data = json.loads(text)
+    data = _load_json_object(text)
+    if data is not None:
         winner = str(data.get("winner", "")).strip().lower()
         if winner == "tie":
             return "tie"
         if winner in {"a", "b"}:
             return winner.upper()
-    except (json.JSONDecodeError, AttributeError):
-        pass
 
     lowered = text.lower()
     if "tie" in lowered or "平局" in text or "一样" in text:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from stay_agent.judge import (
+    LLMJudge,
     PairwiseJudge,
     calibrate,
     cohens_kappa,
@@ -64,6 +65,16 @@ def test_parse_choice():
     assert parse_choice("B 更好") == "B"
     assert parse_choice("两者平局") == "tie"
     assert parse_choice("无法判断") == "tie"
+    assert parse_choice('```json\n{"winner": "B"}\n```') == "B"
+
+
+def test_judge_parses_fenced_json():
+    judge = LLMJudge(StubLLM(['```json\n{"score": 4, "rationale": "ok"}\n```']))
+
+    result = judge.score("task", "answer")
+
+    assert result["score"] == 4
+    assert result["rationale"] == "ok"
 
 
 class StubLLM:
