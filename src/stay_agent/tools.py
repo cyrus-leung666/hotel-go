@@ -12,6 +12,13 @@ from .models import ToolCall, ToolResult
 
 SIDE_EFFECT_TOOLS = {"export_csv"}
 
+_FAULT_MESSAGES = {
+    "timeout": "injected fault: timeout (no response within 30s)",
+    "http_500": "injected fault: http_500 (500 Internal Server Error)",
+    "response_lost": "injected fault: response_lost (connection closed before response)",
+}
+_BEFORE_FAULTS = {"timeout", "http_500"}
+
 
 def _tool(name: str, description: str, properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
     return {
@@ -123,6 +130,7 @@ class ToolRegistry:
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.faults = faults or {}
+        self._fault_cursor: dict[str, int] = {}
         self.handlers: dict[str, Callable[[dict[str, Any]], Any]] = {
             "search_hotels": self.search_hotels,
             "get_room_types": self.get_room_types,
@@ -135,15 +143,36 @@ class ToolRegistry:
     def schemas(self) -> list[dict[str, Any]]:
         return TOOL_SCHEMAS
 
+    def _next_fault(self, tool_name: str) -> str | None:
+        fault = self.faults.get(tool_name)
+        if fault is None:
+            return None
+        if isinstance(fault, str):
+            return fault
+        cursor = self._fault_cursor.get(tool_name, 0)
+        self._fault_cursor[tool_name] = cursor + 1
+        if cursor >= len(fault):
+            return None
+        mode = fault[cursor]
+        return None if mode == "ok" else mode
+
     def call(self, call: ToolCall) -> ToolResult:
-        if call.name in self.faults:
-            mode = self.faults[call.name]
+        mode = self._next_fault(call.name)
+        if mode in _BEFORE_FAULTS:
+            return ToolResult(
+                tool_call_id=call.id,
+                name=call.name,
+                ok=False,
+                error=_FAULT_MESSAGES[mode],
+            )
+        if mode is not None and mode not in _FAULT_MESSAGES:
             return ToolResult(
                 tool_call_id=call.id,
                 name=call.name,
                 ok=False,
                 error=f"injected fault: {mode}",
             )
+
         handler = self.handlers.get(call.name)
         if handler is None:
             return ToolResult(
@@ -154,9 +183,17 @@ class ToolRegistry:
             )
         try:
             data = handler(call.arguments or {})
-            return ToolResult(tool_call_id=call.id, name=call.name, ok=True, content=data)
         except Exception as exc:  # noqa: BLE001 - the agent must see tool errors
             return ToolResult(tool_call_id=call.id, name=call.name, ok=False, error=str(exc))
+
+        if mode == "response_lost":
+            return ToolResult(
+                tool_call_id=call.id,
+                name=call.name,
+                ok=False,
+                error=_FAULT_MESSAGES[mode],
+            )
+        return ToolResult(tool_call_id=call.id, name=call.name, ok=True, content=data)
 
     def search_hotels(self, args: dict[str, Any]) -> dict[str, Any]:
         district = str(args.get("district", "")).strip()

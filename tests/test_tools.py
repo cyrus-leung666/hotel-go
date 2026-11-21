@@ -107,3 +107,31 @@ def test_unknown_tool(conn, settings):
     result = tools.call(ToolCall(id="c1", name="book_hotel", arguments={}))
     assert result.ok is False
     assert "unknown tool" in (result.error or "")
+
+
+def test_fault_plan_retries_then_succeeds(conn, settings):
+    tools = make_registry(conn, settings, faults={"search_hotels": ["http_500", "ok"]})
+    args = {
+        "district": "南山区",
+        "checkin": "2026-12-20",
+        "checkout": "2026-12-22",
+    }
+    first = tools.call(ToolCall(id="c1", name="search_hotels", arguments=args))
+    assert first.ok is False
+    assert "500" in (first.error or "")
+
+    second = tools.call(ToolCall(id="c2", name="search_hotels", arguments=args))
+    assert second.ok is True
+    assert second.content["count"] == 4
+
+
+def test_response_lost_after_execute(conn, settings):
+    tools = make_registry(conn, settings, faults={"export_csv": ["response_lost"]})
+    result = tools.call(ToolCall(
+        id="c1",
+        name="export_csv",
+        arguments={"rows": [{"hotel": "h1"}], "filename": "lost.csv"},
+    ))
+    assert result.ok is False
+    assert "response_lost" in (result.error or "")
+    assert (settings.output_dir / "lost.csv").exists()
