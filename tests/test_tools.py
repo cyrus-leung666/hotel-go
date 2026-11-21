@@ -135,3 +135,45 @@ def test_response_lost_after_execute(conn, settings):
     assert result.ok is False
     assert "response_lost" in (result.error or "")
     assert (settings.output_dir / "lost.csv").exists()
+
+
+def test_search_is_idempotent(conn, settings):
+    tools = make_registry(conn, settings)
+    args = {
+        "district": "南山区",
+        "checkin": "2026-12-20",
+        "checkout": "2026-12-22",
+    }
+    assert tools.search_hotels(args) == tools.search_hotels(args)
+
+
+def test_export_csv_is_idempotent(conn, settings):
+    tools = make_registry(conn, settings)
+    args = {
+        "rows": [{"hotel": "h1", "price": 400}],
+        "filename": "repeat.csv",
+    }
+    first = tools.export_csv(args)
+    first_text = Path(first["path"]).read_text(encoding="utf-8-sig")
+    second = tools.export_csv(args)
+    second_text = Path(second["path"]).read_text(encoding="utf-8-sig")
+
+    assert first == second
+    assert first_text == second_text
+    assert second_text.count("h1") == 1
+
+
+def test_retry_after_response_lost_does_not_duplicate(conn, settings):
+    tools = make_registry(conn, settings, faults={"export_csv": ["response_lost", "ok"]})
+    args = {
+        "rows": [{"hotel": "h1", "price": 400}],
+        "filename": "retry.csv",
+    }
+    first = tools.call(ToolCall(id="c1", name="export_csv", arguments=args))
+    second = tools.call(ToolCall(id="c2", name="export_csv", arguments=args))
+
+    assert first.ok is False
+    assert second.ok is True
+    text = Path(second.content["path"]).read_text(encoding="utf-8-sig")
+    assert text.count("hotel,price") == 1
+    assert text.count("h1") == 1
