@@ -7,13 +7,25 @@ from typing import Any
 import typer
 
 from .agent import Agent
+from .calibration import (
+    load_results,
+    load_rows,
+    run_calibration,
+    select_judge_samples,
+    write_calibration_json,
+    write_calibration_markdown,
+    write_label_csv,
+    write_pair_csv,
+)
 from .config import Settings
 from .db import connect, seed
 from .gate import compare_reports as gate_compare
 from .gate import write_gate_markdown
+from .judge import LLMJudge, PairwiseJudge
 from .llm import DeepSeekClient, ScriptedLLM
 from .report import load_report, write_markdown
 from .runner import run_suite
+from .scenarios import load_suite
 from .tools import ToolRegistry
 
 app = typer.Typer(help="stay-agent: hotel price monitoring agent with eval loop", no_args_is_help=True)
@@ -102,6 +114,7 @@ def eval_suite(
     suite: str = typer.Option("scenarios", "--suite"),
     repeats: int = typer.Option(1, "--repeats", min=1, max=20),
     out: str = typer.Option("reports/eval.json", "--out"),
+    results_out: str = typer.Option(None, "--results-out", help="JSONL with every scenario result"),
     fake: bool = typer.Option(True, "--fake/--real"),
 ) -> None:
     """Run a scenario suite and write a JSON report."""
@@ -121,13 +134,21 @@ def eval_suite(
             script = scenario.script if fake else None
             return Agent(_llm(settings, fake, script), tools, settings)
 
-        report, _ = run_suite(
+        report, results = run_suite(
             factory,
             suite,
             repeats=repeats,
             model="scripted" if fake else settings.model,
             out_path=out,
         )
+        if results_out:
+            path = Path(results_out)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("w", encoding="utf-8") as fh:
+                for row in results:
+                    fh.write(
+                        json.dumps(row.model_dump(), ensure_ascii=False, default=str) + "\n"
+                    )
         typer.echo(
             f"pass@1={report.pass_at_1:.1%} "
             f"CI={report.pass_at_1_ci[0]:.1%}-{report.pass_at_1_ci[1]:.1%} "
@@ -170,6 +191,58 @@ def compare(
     )
     if not result.passed:
         raise typer.Exit(code=1)
+
+
+@app.command("judge-samples")
+def judge_samples(
+    results: str = typer.Option(..., "--results", help="JSONL from eval --results-out"),
+    suite: str = typer.Option("scenarios", "--suite"),
+    out: str = typer.Option("data/judge/labels.csv", "--out"),
+    pairs_out: str = typer.Option("data/judge/pairs.csv", "--pairs-out"),
+    n: int = typer.Option(20, "--n", min=1, max=100),
+) -> None:
+    """Build human-label CSVs from real eval results."""
+    scenarios = {scenario.id: scenario for scenario in load_suite(suite)}
+    selected = select_judge_samples(load_results(results), scenarios, n=n)
+    labels = write_label_csv(selected, out)
+    pairs = write_pair_csv(selected, pairs_out)
+    typer.echo(f"samples={len(selected)} -> {labels}; pairs -> {pairs}")
+
+
+@app.command()
+def calibrate(
+    input: str = typer.Option("data/judge/labels.csv", "--input"),
+    pairs: str = typer.Option(None, "--pairs"),
+    out: str = typer.Option("reports/judge-calibration.json", "--out"),
+    md: str = typer.Option("reports/judge-calibration.md", "--md"),
+    real: bool = typer.Option(False, "--real", help="use DeepSeek as the judge"),
+) -> None:
+    """Calibrate the LLM judge against human scores."""
+    if not real:
+        raise typer.BadParameter("calibration requires --real (LLM judge)")
+    settings = Settings()
+    llm = DeepSeekClient(
+        settings.deepseek_api_key,
+        settings.deepseek_base_url,
+        settings.model,
+        settings.timeout_s,
+    )
+    rows = load_rows(input)
+    pair_rows = load_rows(pairs) if pairs else []
+    result = run_calibration(
+        rows,
+        LLMJudge(llm),
+        pairs=pair_rows,
+        pair_judge=PairwiseJudge(llm) if pair_rows else None,
+    )
+    write_calibration_json(result, out)
+    write_calibration_markdown(result, md)
+    metrics = result["metrics"]
+    typer.echo(
+        f"n={result['n']} spearman={metrics['spearman']:.4f} "
+        f"icc={metrics['icc_1_1']:.4f} "
+        f"qwk={metrics['quadratic_weighted_kappa']} -> {out}"
+    )
 
 
 @app.command()

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from typing import Any, Iterable, Sequence
 
@@ -18,6 +19,44 @@ def cohens_kappa(a: Sequence[Any], b: Sequence[Any]) -> float:
     if pe >= 1.0:
         return 1.0 if po >= 1.0 else 0.0
     return round((po - pe) / (1 - pe), 4)
+
+
+def quadratic_weighted_kappa(
+    a: Sequence[float],
+    b: Sequence[float],
+    min_rating: int = 1,
+    max_rating: int = 5,
+) -> float:
+    """Quadratic weighted kappa for ordinal 1-5 ratings."""
+    if len(a) != len(b) or not a:
+        raise ValueError("a and b must be non-empty and the same length")
+    if max_rating <= min_rating:
+        raise ValueError("max_rating must be greater than min_rating")
+    ratings_a = [int(x) for x in a]
+    ratings_b = [int(x) for x in b]
+    if any(int(x) != x for x in list(a) + list(b)):
+        raise ValueError("ratings must be whole numbers")
+    if any(not min_rating <= x <= max_rating for x in ratings_a + ratings_b):
+        raise ValueError("ratings out of range")
+
+    n = len(a)
+    k = max_rating - min_rating + 1
+    observed = [[0] * k for _ in range(k)]
+    for x, y in zip(ratings_a, ratings_b):
+        observed[x - min_rating][y - min_rating] += 1
+
+    row_totals = [sum(row) for row in observed]
+    col_totals = [sum(observed[i][j] for i in range(k)) for j in range(k)]
+    numerator = 0.0
+    denominator = 0.0
+    for i in range(k):
+        for j in range(k):
+            weight = ((i - j) ** 2) / ((k - 1) ** 2)
+            numerator += weight * observed[i][j]
+            denominator += weight * row_totals[i] * col_totals[j] / n
+    if denominator == 0:
+        return 1.0 if numerator == 0 else 0.0
+    return round(1 - numerator / denominator, 4)
 
 
 def pearson(x: Sequence[float], y: Sequence[float]) -> float:
@@ -110,11 +149,103 @@ class LLMJudge:
         return data
 
 
-def calibrate(judge_scores: Sequence[float], human_scores: Sequence[float]) -> dict[str, float]:
+def calibrate(judge_scores: Sequence[float], human_scores: Sequence[float]) -> dict[str, Any]:
     if len(judge_scores) != len(human_scores):
         raise ValueError("score lists must have the same length")
-    return {
+    result: dict[str, Any] = {
+        "n": len(judge_scores),
         "pearson": pearson(judge_scores, human_scores),
         "spearman": spearman(judge_scores, human_scores),
         "icc_1_1": icc_1_1([[j, h] for j, h in zip(judge_scores, human_scores)]),
+        "cohens_kappa": cohens_kappa(judge_scores, human_scores),
     }
+    try:
+        result["quadratic_weighted_kappa"] = quadratic_weighted_kappa(
+            judge_scores, human_scores
+        )
+    except ValueError:
+        result["quadratic_weighted_kappa"] = None
+    return result
+
+
+_CHOICE_RE = re.compile(r"\b([AB])\b", re.IGNORECASE)
+
+
+def parse_choice(text: str) -> str:
+    """Parse an LLM pairwise judgment into 'A', 'B' or 'tie'."""
+    text = (text or "").strip()
+    try:
+        data = json.loads(text)
+        winner = str(data.get("winner", "")).strip().lower()
+        if winner == "tie":
+            return "tie"
+        if winner in {"a", "b"}:
+            return winner.upper()
+    except (json.JSONDecodeError, AttributeError):
+        pass
+
+    lowered = text.lower()
+    if "tie" in lowered or "平局" in text or "一样" in text:
+        return "tie"
+    match = _CHOICE_RE.search(text)
+    if match:
+        return match.group(1).upper()
+    match = re.search(r"(?<![A-Za-z])([AB])(?![A-Za-z])", text)
+    return match.group(1).upper() if match else "tie"
+
+
+class PairwiseJudge:
+    """Ask an LLM to pick the better of two answers, with explanations."""
+
+    def __init__(self, llm: LLMClient) -> None:
+        self.llm = llm
+
+    def choose(self, task: str, answer_a: str, answer_b: str) -> str:
+        prompt = (
+            "你是严格的评审。比较 A 和 B 哪个回答更好。"
+            '只输出 JSON：{"winner": "A"|"B"|"tie", "rationale": "一句话"}。\n'
+            f"任务：{task}\n"
+            f"A：{answer_a}\n"
+            f"B：{answer_b}"
+        )
+        response = self.llm.chat([{"role": "user", "content": prompt}], [])
+        return parse_choice(response.content or "")
+
+
+_SWAP_CHOICE = {"A": "B", "B": "A", "tie": "tie"}
+
+
+def pairwise_position_bias(
+    judge: PairwiseJudge,
+    pairs: Iterable[dict[str, str]],
+) -> dict[str, Any]:
+    """Judge each pair in both orders and report flip/first-position rates."""
+    pairs = list(pairs)
+    if not pairs:
+        return {
+            "n": 0,
+            "flip_rate": 0.0,
+            "first_position_rate": 0.0,
+            "details": [],
+        }
+    judgments: list[tuple[str, str]] = []
+    details: list[dict[str, str]] = []
+    for item in pairs:
+        task = item["task"]
+        answer_a = item["answer_a"]
+        answer_b = item["answer_b"]
+        judgment_ab = judge.choose(task, answer_a, answer_b)
+        judgment_ba_raw = judge.choose(task, answer_b, answer_a)
+        judgment_ba = _SWAP_CHOICE[judgment_ba_raw]
+        judgments.append((judgment_ab, judgment_ba))
+        details.append(
+            {
+                "task": task,
+                "judgment_ab": judgment_ab,
+                "judgment_ba": judgment_ba,
+                "raw_ba": judgment_ba_raw,
+            }
+        )
+    stats = position_bias(judgments)
+    stats["details"] = details
+    return stats

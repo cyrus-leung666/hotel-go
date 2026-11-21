@@ -1,6 +1,18 @@
 from __future__ import annotations
 
-from stay_agent.judge import cohens_kappa, icc_1_1, pearson, position_bias, spearman
+from stay_agent.judge import (
+    PairwiseJudge,
+    calibrate,
+    cohens_kappa,
+    icc_1_1,
+    parse_choice,
+    pearson,
+    position_bias,
+    pairwise_position_bias,
+    quadratic_weighted_kappa,
+    spearman,
+)
+from stay_agent.llm import LLMResponse
 
 
 def test_kappa_perfect_agreement():
@@ -30,3 +42,61 @@ def test_position_bias():
     assert result["n"] == 3
     assert result["flip_rate"] == 0.3333
     assert result["first_position_rate"] == 0.3333
+
+
+def test_quadratic_weighted_kappa():
+    assert quadratic_weighted_kappa([1, 2, 3, 4, 5], [1, 2, 3, 4, 5]) == 1.0
+    value = quadratic_weighted_kappa([1, 2, 3, 4, 5], [1, 2, 3, 4, 4])
+    assert 0.0 < value < 1.0
+
+
+def test_calibrate_includes_kappa_and_qwk():
+    result = calibrate([1, 2, 3, 4, 5], [1, 2, 3, 4, 4])
+
+    assert result["n"] == 5
+    assert result["spearman"] == 0.9747
+    assert "cohens_kappa" in result
+    assert "quadratic_weighted_kappa" in result
+
+
+def test_parse_choice():
+    assert parse_choice('{"winner": "A", "rationale": "x"}') == "A"
+    assert parse_choice("B 更好") == "B"
+    assert parse_choice("两者平局") == "tie"
+    assert parse_choice("无法判断") == "tie"
+
+
+class StubLLM:
+    model = "stub"
+
+    def __init__(self, replies: list[str]) -> None:
+        self.replies = list(replies)
+
+    def chat(self, messages, tools) -> LLMResponse:
+        return LLMResponse(content=self.replies.pop(0))
+
+
+def test_pairwise_judge_maps_swapped_order_back():
+    judge = PairwiseJudge(StubLLM(['{"winner": "A"}', '{"winner": "B"}']))
+
+    stats = pairwise_position_bias(
+        judge,
+        [{"task": "t", "answer_a": "a", "answer_b": "b"}],
+    )
+
+    assert stats["n"] == 1
+    assert stats["flip_rate"] == 0.0
+    assert stats["details"][0]["judgment_ab"] == "A"
+    assert stats["details"][0]["judgment_ba"] == "A"
+
+
+def test_pairwise_judge_detects_first_position_bias():
+    judge = PairwiseJudge(StubLLM(["A", "A"]))
+
+    stats = pairwise_position_bias(
+        judge,
+        [{"task": "t", "answer_a": "a", "answer_b": "b"}],
+    )
+
+    assert stats["flip_rate"] == 1.0
+    assert stats["first_position_rate"] == 1.0

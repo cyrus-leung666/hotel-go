@@ -113,6 +113,32 @@ cp .env.example .env
 
 任一检查失败时命令以退出码 1 结束，CI 会阻断。新增场景不计为退化，但新增失败会阻断。基线在场景/断言变更后需要重新生成并提交。
 
+## Judge 校准
+
+1. 跑真实评测并保存逐条结果：
+
+```bash
+.venv/bin/stay-agent eval --suite scenarios --repeats 1 --real \
+  --out reports/real.json --results-out reports/real-results.jsonl
+```
+
+2. 生成 20 条待人工打分样本和 10 组 A/B 对照：
+
+```bash
+.venv/bin/stay-agent judge-samples --results reports/real-results.jsonl \
+  --out data/judge/labels.csv --pairs-out data/judge/pairs.csv
+```
+
+3. 人工填写 `labels.csv` 的 `human_score`（1–5）和 `pairs.csv` 的 `human_choice`（A/B/tie）。
+4. 运行校准（会调用 DeepSeek 作为 judge）：
+
+```bash
+.venv/bin/stay-agent calibrate --input data/judge/labels.csv --pairs data/judge/pairs.csv \
+  --real --out reports/judge-calibration.json --md reports/judge-calibration.md
+```
+
+输出 Pearson、Spearman、ICC(1,1)、Cohen's κ、二次加权 κ，以及 A/B 交换顺序后的翻转率与首选位置胜出率。
+
 ## 项目结构
 
 ```

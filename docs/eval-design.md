@@ -26,9 +26,24 @@
 - **确定性断言**优先：工具名、参数、调用次数、最大步数、是否调用写工具、价格是否来自工具返回。
 - **LLM judge** 只用于表达质量（推荐理由、报告可读性），且必须：
   - 用 20 条人工标注校准；
-  - 报告 judge 与人工的 Cohen's κ / Spearman / ICC；
+  - 报告 judge 与人工的 Cohen's κ / 二次加权 κ / Spearman / ICC；
   - 做位置偏差测试（交换 A/B 顺序，统计翻转率）；
   - 不把 judge 当唯一发布标准。
+
+### 校准流程
+
+```bash
+# 1. 保存逐条真实结果
+stay-agent eval --suite scenarios --repeats 1 --real \
+  --out reports/real.json --results-out reports/real-results.jsonl
+# 2. 生成 20 条逐条打分样本 + 10 组 A/B 对照
+stay-agent judge-samples --results reports/real-results.jsonl \
+  --out data/judge/labels.csv --pairs-out data/judge/pairs.csv
+# 3. 人工填写 human_score / human_choice
+# 4. 计算校准指标
+stay-agent calibrate --input data/judge/labels.csv --pairs data/judge/pairs.csv \
+  --real --out reports/judge-calibration.json --md reports/judge-calibration.md
+```
 
 ## 故障注入
 
