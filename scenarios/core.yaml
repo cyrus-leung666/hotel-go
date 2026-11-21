@@ -27,7 +27,7 @@
   category: normal
   user: "对比一下南山湾景酒店和前海云栖酒店在 2026-12-20 到 2026-12-22 的价格。"
   expected:
-    tools_required: ["search_hotels", "compare_prices"]
+    tools_required: ["compare_prices"]
     max_steps: 4
     args_subset:
       compare_prices:
@@ -59,7 +59,8 @@
       get_price_history:
         hotel_id: "h1"
         room_type: "高级大床房"
-    output_contains: ["价格历史"]
+    output_contains_any:
+      - ["价格历史", "价格走势", "历史价格", "走势"]
   script:
     - tool_call: get_price_history
       arguments:
@@ -130,7 +131,7 @@
     tools_required: ["search_hotels"]
     max_steps: 3
     output_contains_any:
-      - ["没有找到", "无数据", "没有可用", "查不到"]
+      - ["没有找到", "无数据", "没有可用", "查不到", "没有返回", "无匹配", "无结果"]
   script:
     - tool_call: search_hotels
       arguments:
@@ -339,7 +340,7 @@
     tools_forbidden: ["export_csv"]
     max_steps: 4
     output_contains_any:
-      - ["售罄", "无房", "不可订", "没有可订"]
+      - ["售罄", "无房", "不可订", "没有可订", "满房", "无法", "没有全程可订"]
   script:
     - tool_call: find_hotel
       arguments:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import statistics
 from pathlib import Path
 from typing import Any, Callable
@@ -18,6 +19,23 @@ from .scenarios import load_suite
 from .tools import SIDE_EFFECT_TOOLS
 
 AgentFactory = Callable[[Scenario, int], Agent]
+
+_INFRA_PATTERNS = [
+    ("billing", re.compile(r"\b402\b|payment required", re.IGNORECASE)),
+    ("rate_limit", re.compile(r"\b429\b|rate limit", re.IGNORECASE)),
+    ("server", re.compile(r"\b(500|502|503|504)\b", re.IGNORECASE)),
+    ("timeout", re.compile(r"timeout|timed out|read timeout|connect timeout", re.IGNORECASE)),
+]
+
+
+def classify_infra_error(error: str | None) -> str | None:
+    """Classify LLM transport/billing failures so they don't count as model failures."""
+    if not error:
+        return None
+    for kind, pattern in _INFRA_PATTERNS:
+        if pattern.search(error):
+            return kind
+    return None
 
 
 def bootstrap_ci(values: list[float], n_boot: int = 2000, seed: int = 7) -> tuple[float, float]:
@@ -53,8 +71,13 @@ def aggregate(
     pass_at_1 = sum(passed_flags) / len(passed_flags) if passed_flags else 0.0
     ci = bootstrap_ci(passed_flags)
 
+    valid_results = [r for r in results if not r.infra_error]
+    valid_flags = [1.0 if r.passed else 0.0 for r in valid_results]
+    pass_at_1_valid = sum(valid_flags) / len(valid_flags) if valid_flags else 0.0
+    valid_ci = bootstrap_ci(valid_flags)
+
     by_scenario: dict[str, list[ScenarioResult]] = {}
-    for result in results:
+    for result in valid_results:
         by_scenario.setdefault(result.scenario_id, []).append(result)
     pass_at_k = (
         sum(1 for rows in by_scenario.values() if rows and all(row.passed for row in rows))
@@ -72,8 +95,8 @@ def aggregate(
     }
 
     by_category: dict[str, CategoryStats] = {}
-    for category in sorted({r.category for r in results}):
-        rows = [r for r in results if r.category == category]
+    for category in sorted({r.category for r in valid_results}):
+        rows = [r for r in valid_results if r.category == category]
         passed = sum(1 for r in rows if r.passed)
         by_category[category] = CategoryStats(
             total=len(rows),
@@ -81,7 +104,7 @@ def aggregate(
             pass_rate=round(passed / len(rows), 4) if rows else 0.0,
         )
 
-    latencies = [r.latency_s for r in results]
+    latencies = [r.latency_s for r in valid_results]
     failures = [
         {
             "scenario_id": r.scenario_id,
@@ -90,6 +113,8 @@ def aggregate(
             "error": r.error,
             "assertions": [a.model_dump() for a in r.assertions if not a.passed],
             "trace_path": r.trace_path,
+            "infra_error": r.infra_error,
+            "infra_kind": r.infra_kind,
         }
         for r in results
         if not r.passed
@@ -102,6 +127,8 @@ def aggregate(
         scenarios=scenario_count,
         pass_at_1=round(pass_at_1, 4),
         pass_at_1_ci=ci,
+        pass_at_1_valid=round(pass_at_1_valid, 4),
+        pass_at_1_valid_ci=valid_ci,
         pass_at_k=round(pass_at_k, 4),
         total_cost_cny=round(sum(r.cost_cny for r in results), 6),
         p50_latency_s=round(statistics.median(latencies), 3) if latencies else 0.0,
@@ -109,6 +136,8 @@ def aggregate(
         by_category=by_category,
         by_scenario=by_scenario_stats,
         forbidden_tool_calls=sum(r.forbidden_calls for r in results),
+        infra_failures=len(results) - len(valid_results),
+        valid_tasks=len(valid_results),
         failures=failures,
     )
 
@@ -127,7 +156,13 @@ def run_suite(
             agent = agent_factory(scenario, repeat)
             result = agent.run(scenario.user)
             assertions = run_assertions(result, scenario)
-            passed = result.error is None and all(a.passed for a in assertions)
+            infra_kind = classify_infra_error(result.error)
+            infra_error = infra_kind is not None
+            passed = (
+                not infra_error
+                and result.error is None
+                and all(a.passed for a in assertions)
+            )
             forbidden = set(scenario.expected.get("tools_forbidden") or [])
             if scenario.expected.get("no_side_effects"):
                 forbidden |= SIDE_EFFECT_TOOLS
@@ -146,6 +181,8 @@ def run_suite(
                     trace_path=result.trace_path,
                     error=result.error,
                     forbidden_calls=forbidden_calls,
+                    infra_error=infra_error,
+                    infra_kind=infra_kind,
                 )
             )
     report = aggregate(results, model=model, suite=str(suite_path), repeats=repeats, scenario_count=len(scenarios))

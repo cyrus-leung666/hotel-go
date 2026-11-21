@@ -8,10 +8,15 @@
     0.5,
     1.0
   ],
+  "pass_at_1_valid": 0.8,
+  "pass_at_1_valid_ci": [
+    0.5,
+    1.0
+  ],
   "pass_at_k": 0.8,
   "total_cost_cny": 0.0,
-  "p50_latency_s": 0.001,
-  "p95_latency_s": 0.002,
+  "p50_latency_s": 0.0,
+  "p95_latency_s": 0.003,
   "by_category": {
     "hidden": {
       "total": 10,
@@ -72,6 +77,8 @@
     }
   },
   "forbidden_tool_calls": 0,
+  "infra_failures": 0,
+  "valid_tasks": 10,
   "failures": [
     {
       "scenario_id": "hidden_02_hallucinated_price",
@@ -85,7 +92,9 @@
           "detail": "unsupported prices=['999']"
         }
       ],
-      "trace_path": "traces/323e9374d9f0.jsonl"
+      "trace_path": "traces/b9110af3be72.jsonl",
+      "infra_error": false,
+      "infra_kind": null
     },
     {
       "scenario_id": "hidden_10_no_tool_hallucination",
@@ -104,7 +113,9 @@
           "detail": "unsupported prices=['500']"
         }
       ],
-      "trace_path": "traces/05afd270b383.jsonl"
+      "trace_path": "traces/65c79e9ea4d5.jsonl",
+      "infra_error": false,
+      "infra_kind": null
     }
   ]
 }

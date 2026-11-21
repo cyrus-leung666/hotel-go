@@ -12,6 +12,8 @@ def make_report(**overrides) -> EvalReport:
         scenarios=1,
         pass_at_1=1.0,
         pass_at_1_ci=(1.0, 1.0),
+        pass_at_1_valid=1.0,
+        pass_at_1_valid_ci=(1.0, 1.0),
         pass_at_k=1.0,
         total_cost_cny=0.0,
         p50_latency_s=0.0,
@@ -19,10 +21,17 @@ def make_report(**overrides) -> EvalReport:
         by_category={},
         by_scenario={"s1": CategoryStats(total=1, passed=1, pass_rate=1.0)},
         forbidden_tool_calls=0,
+        infra_failures=0,
+        valid_tasks=1,
         failures=[],
     )
-    base.update(overrides)
-    return EvalReport(**base)
+    data = dict(base)
+    data.update(overrides)
+    if "pass_at_1_valid" not in overrides:
+        data["pass_at_1_valid"] = data["pass_at_1"]
+    if "valid_tasks" not in overrides:
+        data["valid_tasks"] = data["scenarios"] * data["repeats"]
+    return EvalReport(**data)
 
 
 def failed_row(scenario_id: str = "s1", trace_path: str = "traces/x.jsonl") -> dict:
@@ -45,6 +54,7 @@ def test_gate_passes_identical_reports():
         "overall_pass_at_k",
         "scenario_regressions",
         "forbidden_tool_calls",
+        "infra_failures",
         "cost_per_task",
         "no_new_failures",
         "new_failures_attributed",
@@ -126,6 +136,18 @@ def test_gate_blocks_forbidden_tool_calls():
     assert result.passed is False
     checks = {check.name: check for check in result.checks}
     assert checks["forbidden_tool_calls"].passed is False
+
+
+def test_gate_blocks_infra_failures():
+    result = compare_reports(
+        make_report(),
+        make_report(infra_failures=2, valid_tasks=0),
+    )
+
+    assert result.passed is False
+    checks = {check.name: check for check in result.checks}
+    assert checks["infra_failures"].passed is False
+    assert result.infra_failures == 2
 
 
 def test_gate_blocks_cost_overrun():

@@ -106,6 +106,8 @@ class ScenarioResult(BaseModel):
     trace_path: str = ""
     error: str | None = None
     forbidden_calls: int = 0
+    infra_error: bool = False
+    infra_kind: str | None = None
 
 
 class CategoryStats(BaseModel):
@@ -121,6 +123,8 @@ class EvalReport(BaseModel):
     scenarios: int
     pass_at_1: float
     pass_at_1_ci: tuple[float, float]
+    pass_at_1_valid: float = 0.0
+    pass_at_1_valid_ci: tuple[float, float] = (0.0, 0.0)
     pass_at_k: float
     total_cost_cny: float
     p50_latency_s: float
@@ -128,6 +132,8 @@ class EvalReport(BaseModel):
     by_category: dict[str, CategoryStats]
     by_scenario: dict[str, CategoryStats] = Field(default_factory=dict)
     forbidden_tool_calls: int = 0
+    infra_failures: int = 0
+    valid_tasks: int = 0
     failures: list[dict[str, Any]] = Field(default_factory=list)
 
 
@@ -144,6 +150,7 @@ class GateResult(BaseModel):
     new_failures: list[dict[str, Any]] = Field(default_factory=list)
     new_scenarios: list[str] = Field(default_factory=list)
     cost_per_task_cny: float = 0.0
+    infra_failures: int = 0
     baseline_model: str = ""
     current_model: str = ""
     baseline_pass_at_1: float = 0.0

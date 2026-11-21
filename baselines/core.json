@@ -8,6 +8,11 @@
     1.0,
     1.0
   ],
+  "pass_at_1_valid": 1.0,
+  "pass_at_1_valid_ci": [
+    1.0,
+    1.0
+  ],
   "pass_at_k": 1.0,
   "total_cost_cny": 0.0,
   "p50_latency_s": 0.0,
@@ -192,5 +197,7 @@
     }
   },
   "forbidden_tool_calls": 0,
+  "infra_failures": 0,
+  "valid_tasks": 60,
   "failures": []
 }

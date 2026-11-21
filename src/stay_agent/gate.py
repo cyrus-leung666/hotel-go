@@ -14,6 +14,10 @@ def _rate_detail(baseline: float, current: float, tolerance: float) -> str:
     )
 
 
+def _valid_pass_at_1(report: EvalReport) -> float:
+    return report.pass_at_1_valid if report.valid_tasks else report.pass_at_1
+
+
 def _scenario_regressions(
     baseline: EvalReport, current: EvalReport, tolerance: float
 ) -> list[str]:
@@ -35,8 +39,10 @@ def _scenario_regressions(
 def _new_failures(
     baseline: EvalReport, current: EvalReport
 ) -> list[dict[str, Any]]:
-    base_counts = Counter(f.get("scenario_id") for f in baseline.failures)
-    current_counts = Counter(f.get("scenario_id") for f in current.failures)
+    base_failures = [f for f in baseline.failures if not f.get("infra_error")]
+    current_failures = [f for f in current.failures if not f.get("infra_error")]
+    base_counts = Counter(f.get("scenario_id") for f in base_failures)
+    current_counts = Counter(f.get("scenario_id") for f in current_failures)
     base_repeats = max(1, baseline.repeats)
     current_repeats = max(1, current.repeats)
     increased = {
@@ -48,7 +54,7 @@ def _new_failures(
     }
     return [
         failure
-        for failure in current.failures
+        for failure in current_failures
         if failure.get("scenario_id") in increased
     ]
 
@@ -67,11 +73,13 @@ def compare_reports(
     """
     checks: list[GateCheck] = []
 
+    baseline_pass = _valid_pass_at_1(baseline)
+    current_pass = _valid_pass_at_1(current)
     checks.append(
         GateCheck(
             name="overall_pass_at_1",
-            passed=current.pass_at_1 + tolerance + 1e-9 >= baseline.pass_at_1,
-            detail=_rate_detail(baseline.pass_at_1, current.pass_at_1, tolerance),
+            passed=current_pass + tolerance + 1e-9 >= baseline_pass,
+            detail=_rate_detail(baseline_pass, current_pass, tolerance),
         )
     )
     checks.append(
@@ -98,8 +106,15 @@ def compare_reports(
             detail=f"forbidden_tool_calls={current.forbidden_tool_calls} (target 0)",
         )
     )
+    checks.append(
+        GateCheck(
+            name="infra_failures",
+            passed=current.infra_failures == 0,
+            detail=f"infra_failures={current.infra_failures} (run is invalid if > 0)",
+        )
+    )
 
-    tasks = current.scenarios * current.repeats
+    tasks = current.valid_tasks or (current.scenarios * current.repeats)
     cost_per_task = round(current.total_cost_cny / tasks, 6) if tasks else 0.0
     checks.append(
         GateCheck(
@@ -148,10 +163,11 @@ def compare_reports(
         new_failures=new_failures,
         new_scenarios=new_scenarios,
         cost_per_task_cny=cost_per_task,
+        infra_failures=current.infra_failures,
         baseline_model=baseline.model,
         current_model=current.model,
-        baseline_pass_at_1=baseline.pass_at_1,
-        current_pass_at_1=current.pass_at_1,
+        baseline_pass_at_1=baseline_pass,
+        current_pass_at_1=current_pass,
     )
 
 
