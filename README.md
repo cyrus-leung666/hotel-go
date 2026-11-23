@@ -1,6 +1,6 @@
 # stay-agent
 
-酒店价格监控 Agent + 基于 Trace 的评测与回归门禁。默认使用 **ScriptedLLM**，不调用真实 API、不需要 key，`pytest` 和 `stay-agent eval` 可以直接跑。
+酒店价格监控 Agent + 基于 Trace 的评测与回归门禁。默认使用 **ScriptedLLM** 和 **synthetic 数据源**，不调用真实 API、不需要 key，`pytest` 和 `stay-agent eval` 可以直接跑；也支持接真实数据的 **live** 模式与可复现的 **replay** 模式。
 
 > 当前评测集：**30 条公开场景 + 10 条隐藏场景**。公开集在 fake 模式下 100% 通过；隐藏集含 2 条负向对照，用于验证断言能抓住“无工具调用/编造价格”。
 
@@ -22,9 +22,14 @@ FastAPI / CLI ──► Agent loop（max_steps / timeout / cost cap / approval�
                      │
                      ├─► LLM（DeepSeek function calling，或 ScriptedLLM）
                      │
-                     ├─► 6 个只读工具（SQLite 合成酒店库）
+                     ├─► 9 个只读工具
                      │      search_hotels / find_hotel / get_room_types /
-                     │      get_price_history / compare_prices / export_csv
+                     │      get_price_history / compare_prices / export_csv /
+                     │      get_weather / get_traffic / search_events
+                     │
+                     ├─► 数据层：synthetic（SQLite+样例）/
+                     │            live（Open-Meteo/高德/SerpApi）/
+                     │            replay（工具级快照）
                      │
                      └─► Trace JSONL（模型、Prompt 哈希、工具参数/返回、延迟、token、成本）
                               │
@@ -68,6 +73,36 @@ cp .env.example .env
 ```
 
 成本上限默认 `¥0.05/任务`，超过会直接报错；这是故意做窄的，防止评测时烧钱。
+
+## 数据源：synthetic / live / replay
+
+默认 `synthetic`：6 家酒店、18 个房型、30 天确定性价格，外加天气/交通/事件样例，完全离线、可复现。新增 3 个只读工具：
+
+- `get_weather`：Open-Meteo 每日预报（免 key，10k 次/日非商业额度）；
+- `get_traffic`：高德驾车路线/耗时（个人免费 5k 次/日）；
+- `search_events`：SerpApi Google Events（与酒店共用 250 次/月免费额度）。
+
+切到 `live`（真实联网）：
+
+```bash
+cp .env.example .env
+# 填入 STAY_SERPAPI_API_KEY 和 STAY_AMAP_API_KEY；天气默认 Open-Meteo，无需 key
+.venv/bin/stay-agent run "深圳南山 2026-12-20 到 2026-12-22 酒店 + 天气 + 交通 + 活动" \
+  --real --source live
+```
+
+录制一次快照，之后用 `replay` 离线评测：
+
+```bash
+.venv/bin/stay-agent eval --suite scenarios/replay --source live \
+  --snapshot real-2026-11-23 --record --fake --out reports/replay-record.json
+.venv/bin/stay-agent eval --suite scenarios/replay --source replay \
+  --snapshot real-2026-11-23 --fake --out reports/replay.json
+```
+
+快照按 `sha256(source + method + canonical args)` 存在 `data/snapshots/<id>/`，回放时逐字节返回录制时的响应（包括 `fetched_at`），不联网、不消耗配额。`replay` 缺少 fixture 会明确报 `SnapshotMissing`，不会静默回退到 live。仓库自带 `demo-shenzhen` 快照（由合成数据生成），用于跑通回放链路；真实数据请用上面的 `--record` 重新录制。
+
+覆盖/额度说明：SerpApi Google Hotels/Events 在中国大陆的覆盖需实测；高德 POI 搜索个人额度仅 100 次/日，本项目只用来做少量地标解析；天气用 Open-Meteo 全球坐标，若大陆访问不稳定可换和风天气。Open-Meteo 只提供未来 16 天预报，demo 快照用 12 月是为了对齐合成酒店窗口；真实录制请用近日期（如 +1~+3 天），否则天气会返回 400。
 
 ## 故障注入与幂等
 
@@ -130,15 +165,28 @@ cp .env.example .env
   --out data/judge/labels.csv --pairs-out data/judge/pairs.csv
 ```
 
-3. 人工填写 `labels.csv` 的 `human_score`（1–5）和 `pairs.csv` 的 `human_choice`（A/B/tie）。
+3. 盲评：`labels.csv` / `pairs.csv` 含答案与参考，可直接由标注员填写 `human_score`（1–5）和 `human_choice`（A/B/tie）；`*-blind.csv` 去掉既有分数，供独立标注使用。
 4. 运行校准（会调用 DeepSeek 作为 judge）：
 
 ```bash
-.venv/bin/stay-agent calibrate --input data/judge/labels.csv --pairs data/judge/pairs.csv \
-  --real --out reports/judge-calibration.json --md reports/judge-calibration.md
+.venv/bin/stay-agent calibrate --input data/judge/labels-annot1.csv \
+  --pairs data/judge/pairs-annot1.csv --real \
+  --out reports/judge-calibration-agent1.json --md reports/judge-calibration-agent1.md
 ```
 
 输出 Pearson、Spearman、ICC(1,1)、Cohen's κ、二次加权 κ，以及 A/B 交换顺序后的翻转率与首选位置胜出率。
+
+**当前结果**（n=20，两名独立 LLM 标注员盲评；LLM-simulated，非真实用户）：
+
+| 指标 | Annotator 1 | Annotator 2 |
+|---|---:|---:|
+| 与 judge Pearson | 0.735 | 0.781 |
+| ICC(1,1) | 0.668 | 0.713 |
+| 二次加权 κ | 0.669 | 0.712 |
+| AB/BA 翻转率 | 0.0% | 0.0% |
+| 成对一致率 | 90% | 80% |
+
+标注者间 ICC(1,1) = 0.935，完全一致率 90%。完整结果见 `docs/final-report.md` §5 与 `reports/judge-calibration-agent{1,2}.md`。
 
 ## 项目结构
 
@@ -158,13 +206,18 @@ stay-agent/
 │   ├── report.py       # Markdown 报告
 │   ├── runner.py       # pass@1 / pass^k / bootstrap CI
 │   ├── scenarios.py    # YAML 加载
-│   ├── tools.py        # 6 个工具 + 沙盒 CSV
+│   ├── sources/        # 数据源协议 + Open-Meteo/高德/SerpApi + 快照
+│   ├── tools.py        # 9 个工具 + 沙盒 CSV
 │   └── trace.py        # JSONL Trace
 ├── scenarios/          # 30 条公开场景
-│   └── hidden/         # 10 条隐藏挑战场景（含 2 条负向对照）
+│   ├── hidden/         # 10 条隐藏挑战场景（含 2 条负向对照）
+│   └── replay/         # replay 属性断言套件（4 条）
+├── scripts/            # record_demo_snapshot.py
 ├── baselines/          # 锁定的基线报告（core / hidden）
-├── tests/              # 工具、断言、runner、gate、report、API、judge
+├── tests/              # 工具、断言、runner、gate、report、API、judge、sources
 ├── data/seed_hotels.json
+├── data/synthetic_context.json
+├── data/snapshots/     # 工具级录制快照（demo-shenzhen 等）
 ├── docs/
 ├── Dockerfile
 └── .github/workflows/ci.yml
@@ -178,18 +231,21 @@ stay-agent/
 | W2 | 30 条公开场景、7 类断言、Trace、runner、第一版报告 |
 | W3 | 故障注入、幂等/恢复、3 轮修复、judge 校准（位置偏差/ICC） |
 | W4 | CI 门禁、8–10 页报告、博客、3 分钟 demo |
+| W5 | 数据层 synthetic/live/replay；天气/交通/事件；工具级快照回放 |
 
 ## 合规
 
-- 测试默认使用 **本地合成酒店库**，不访问真实网站；
-- 工具只读，禁止预订/修改订单；
-- `export_csv` 只能写入 `outputs/`；
-- 如果接真实公开页面做 demo：低频、只采公开字段、不存 PII、遵守 robots/ToS，README 明确学习用途。
+- 默认 `synthetic` 完全离线；`live` 只调用官方/授权 API（Open-Meteo、高德、SerpApi），不抓取网页；
+- key 只放 `.env`，不提交；快照只存 provider 返回字段，不存 key/PII；
+- 工具只读，禁止预订/修改订单；`export_csv` 只能写入 `outputs/`；
+- 低频调用、遵守 provider 配额与 ToS；README 明确学习用途。
 
 ## 简历 bullet（数字跑出来后替换）
 
-> 独立设计酒店价格监控 Agent（DeepSeek 工具调用 + 状态机 + 最大步数/超时/只读白名单 + checkpoint/resume），支持多步查询、价格对比与 CSV 报告；40 条场景任务成功率【X%】、危险工具误调用 0、pass^5【Y%】。
+> 独立设计酒店价格监控 Agent（DeepSeek 工具调用 + 状态机 + 最大步数/超时/只读白名单 + checkpoint/resume），支持多步查询、价格对比与 CSV 报告；40 条场景任务成功率 100%、危险工具误调用 0、pass^5 100%。
 >
-> 构建 Trace + 确定性断言 + LLM-judge 的评测闭环：JSONL 记录模型/Prompt 哈希/工具参数与返回；用 20 条人工标注校准 judge，测得位置偏差翻转率【Z%】、与人工 ICC【.XX】；CI 对 Prompt/模型版本做回归门禁，阻断【N】次高风险退化。
+> 构建 Trace + 确定性断言 + LLM-judge 的评测闭环：JSONL 记录模型/Prompt 哈希/工具参数与返回；两名独立 LLM 标注员盲评 20 条（标注者间 ICC 0.935），judge 与标注员 ICC 0.67–0.71、AB/BA 翻转率 0%；8 项 CI 回归门禁对 Prompt/模型版本做阻断。
 >
-> 注入超时/空返回/响应丢失等故障，验证幂等与恢复；修复后核心场景通过率从【A%】提升到【B%】，P95 延迟【C】s，单任务成本【¥D】。
+> 注入超时/空返回/响应丢失等故障，验证幂等与恢复；修复后核心场景通过率从 54.7% 提升到 100%，P95 延迟 6.99s，单任务成本 ¥0.011。
+>
+> 数据层支持 synthetic/live/replay 三模式：接 Open-Meteo、高德、SerpApi；工具级快照录制回放保证评测可复现，live 只做手动 smoke，不污染 CI 基线。

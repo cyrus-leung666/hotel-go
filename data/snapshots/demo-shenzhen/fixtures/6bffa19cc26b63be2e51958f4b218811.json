@@ -1,0 +1,29 @@
+{
+  "district": "南山区",
+  "start": "2026-12-20",
+  "end": "2026-12-23",
+  "category": null,
+  "count": 2,
+  "events": [
+    {
+      "id": "evt-001",
+      "title": "深圳湾国际艺术展",
+      "district": "南山区",
+      "venue": "深圳湾艺术中心",
+      "start": "2026-12-18",
+      "end": "2026-12-28",
+      "category": "展览"
+    },
+    {
+      "id": "evt-002",
+      "title": "南山周末市集",
+      "district": "南山区",
+      "venue": "海上世界",
+      "start": "2026-12-19",
+      "end": "2026-12-20",
+      "category": "市集"
+    }
+  ],
+  "source": "demo-snapshot",
+  "fetched_at": "2026-11-23T00:00:00+08:00"
+}

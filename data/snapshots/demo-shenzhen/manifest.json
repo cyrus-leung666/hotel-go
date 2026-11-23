@@ -1,0 +1,10 @@
+{
+  "snapshot_id": "demo-shenzhen",
+  "created_at": "2026-11-23T07:26:55+00:00",
+  "as_of": "2026-11-23T00:00:00+08:00",
+  "providers": [
+    "demo-snapshot"
+  ],
+  "schema_version": 1,
+  "entries": 4
+}

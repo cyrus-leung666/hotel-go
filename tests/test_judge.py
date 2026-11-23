@@ -42,7 +42,7 @@ def test_position_bias():
     result = position_bias([("A", "A"), ("A", "B"), ("B", "B")])
     assert result["n"] == 3
     assert result["flip_rate"] == 0.3333
-    assert result["first_position_rate"] == 0.3333
+    assert result["first_position_rate"] == 0.6667
 
 
 def test_quadratic_weighted_kappa():
@@ -97,6 +97,7 @@ def test_pairwise_judge_maps_swapped_order_back():
 
     assert stats["n"] == 1
     assert stats["flip_rate"] == 0.0
+    assert stats["first_position_rate"] == 0.5
     assert stats["details"][0]["judgment_ab"] == "A"
     assert stats["details"][0]["judgment_ba"] == "A"
 

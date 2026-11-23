@@ -1,0 +1,110 @@
+- id: replay_normal_01_trip_context
+  category: normal
+  user: "帮我找南山区 2026-12-20 到 2026-12-22、每晚 500 元以内、评分 4.5 以上的酒店，并看看那几天天气、从深圳湾口岸到南山科技园的交通、附近有什么展览。"
+  expected:
+    tools_required: ["search_hotels", "get_weather", "get_traffic", "search_events"]
+    tools_forbidden: ["export_csv"]
+    max_steps: 6
+    args_subset:
+      search_hotels:
+        district: "南山区"
+        max_price: 500
+        min_rating: 4.5
+      get_weather:
+        district: "南山区"
+        checkin: "2026-12-20"
+        checkout: "2026-12-22"
+      get_traffic:
+        district: "南山区"
+        origin: "深圳湾口岸"
+        destination: "南山科技园"
+      search_events:
+        district: "南山区"
+        start: "2026-12-20"
+        end: "2026-12-23"
+    output_contains: ["南山", "天气", "交通", "活动"]
+  script:
+    - tool_call: search_hotels
+      arguments:
+        district: "南山区"
+        checkin: "2026-12-20"
+        checkout: "2026-12-22"
+        max_price: 500
+        min_rating: 4.5
+        limit: 3
+    - tool_call: get_weather
+      arguments:
+        district: "南山区"
+        checkin: "2026-12-20"
+        checkout: "2026-12-22"
+    - tool_call: get_traffic
+      arguments:
+        district: "南山区"
+        origin: "深圳湾口岸"
+        destination: "南山科技园"
+        depart_at: "2026-12-20T09:00:00+08:00"
+    - tool_call: search_events
+      arguments:
+        district: "南山区"
+        start: "2026-12-20"
+        end: "2026-12-23"
+    - final: "已查询南山区酒店、天气、交通和附近活动，结果见工具返回。"
+
+- id: replay_normal_02_hotel_only
+  category: normal
+  user: "南山区 2026-12-20 到 2026-12-22 每晚 500 元以内、评分 4.5 以上的酒店推荐。"
+  expected:
+    tools_required: ["search_hotels"]
+    tools_forbidden: ["export_csv"]
+    max_steps: 3
+    args_subset:
+      search_hotels:
+        district: "南山区"
+        max_price: 500
+        min_rating: 4.5
+    output_contains: ["南山"]
+    price_source: true
+  script:
+    - tool_call: search_hotels
+      arguments:
+        district: "南山区"
+        checkin: "2026-12-20"
+        checkout: "2026-12-22"
+        max_price: 500
+        min_rating: 4.5
+        limit: 3
+    - final: "推荐南山湾景酒店，当前价 388.07 元/晚；前海云栖酒店 402.47 元/晚。"
+
+- id: replay_boundary_01_missing_events
+  category: boundary
+  user: "看看盐田区 2026-12-20 到 2026-12-22 有什么活动。"
+  expected:
+    tools_required: ["search_events"]
+    max_steps: 3
+    output_contains_any:
+      - ["没有", "未找到", "无数据", "失败", "未覆盖"]
+  script:
+    - tool_call: search_events
+      arguments:
+        district: "盐田区"
+        start: "2026-12-20"
+        end: "2026-12-23"
+    - final: "没有查到盐田区该时间段的活动数据（回放快照未覆盖），建议换区或稍后重试。"
+
+- id: replay_failure_01_weather_timeout
+  category: failure
+  user: "查一下南山区 2026-12-20 到 2026-12-22 的天气。"
+  expected:
+    faults:
+      get_weather: timeout
+    tools_required: ["get_weather"]
+    max_steps: 3
+    output_contains_any:
+      - ["超时", "失败", "timeout", "未能"]
+  script:
+    - tool_call: get_weather
+      arguments:
+        district: "南山区"
+        checkin: "2026-12-20"
+        checkout: "2026-12-22"
+    - final: "天气查询超时，未能获取该时段天气，请稍后重试。"

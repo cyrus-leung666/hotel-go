@@ -11,6 +11,7 @@ from .agent import Agent
 from .config import Settings
 from .db import connect, ensure_seeded
 from .llm import DeepSeekClient, ScriptedLLM
+from .sources import build_sources
 from .tools import ToolRegistry
 
 settings = Settings()
@@ -71,7 +72,11 @@ def _run(message: str):
     ensure_seeded(settings)
     conn = connect(settings.database_path)
     try:
-        tools = ToolRegistry(conn, settings.output_dir)
+        tools = ToolRegistry(
+            conn,
+            settings.output_dir,
+            sources=build_sources(settings),
+        )
         if settings.fake_llm or not settings.deepseek_api_key:
             llm = ScriptedLLM(_demo_script())
         else:
@@ -89,7 +94,12 @@ def _run(message: str):
 
 @app.get("/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok", "model": settings.model, "fake_llm": settings.fake_llm}
+    return {
+        "status": "ok",
+        "model": settings.model,
+        "fake_llm": settings.fake_llm,
+        "data_source": settings.data_source,
+    }
 
 
 @app.get("/ready")

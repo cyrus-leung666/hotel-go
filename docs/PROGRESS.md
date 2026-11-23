@@ -1,9 +1,9 @@
 # stay-agent 进度快照
 
-- 时间：2026-11-21 14:50（CST）
+- 时间：2026-11-23（CST）
 - 分支：`main`
-- HEAD：`084c056 test: finalize price_source tolerance and real-model baselines`
-- 测试：`74 passed`
+- HEAD：2026-11-23 进度提交（数据层 + judge 校准；`git log -1` 查看）
+- 测试：`99 passed`
 
 ## 已完成
 
@@ -18,28 +18,43 @@
   - Round 3：pass@1 = pass^5 = **100%**，150/150，¥1.7195，P50 4.33s / P95 6.99s，危险工具 0。
   - 隐藏集真实：10 条 × 2 次，pass@1 = pass^2 = **100%**，¥0.2887。
 - 回归门禁 Round 2 → Round 3：**PASS，8/8**，新增失败 0。
-- Judge 校准工具链：`judge-samples`（支持 `--before` 选择历史版本 trace）、`calibrate`、Pearson / Spearman / ICC(1,1) / Cohen's κ / 二次加权 κ / 位置偏差 / 人工成对一致率。
-- 最终报告草稿：`docs/final-report.md`（Round 1–3 与隐藏集已填，仅 judge 校准一节待填）。
+- Judge 校准工具链：`judge-samples`（支持 `--before` 选择历史版本 trace）、`calibrate`、Pearson / Spearman / ICC(1,1) / Cohen's κ / 二次加权 κ / 位置偏差 / 双标注员成对一致率。
+- Judge 校准完成（2026-11-23）：首轮作者自评 20 条全为 5（零方差，秩相关不可计算），改为两名独立 LLM 标注员盲评（Annotator 1 = Claude Opus，Annotator 2 = Claude Sonnet；LLM-simulated，非真实用户）。
+  - 标注者间：完全一致率 90%，MAE 0.10，Pearson 0.940，ICC(1,1) 0.935，二次加权 κ 0.931；成对一致率 90%。
+  - Judge vs Annotator 1：Pearson 0.735，ICC 0.668，QWK 0.669，成对 90%。
+  - Judge vs Annotator 2：Pearson 0.781，ICC 0.713，QWK 0.712，成对 80%。
+  - AB/BA 翻转率 0%，首选位置胜出率 50%（无位置偏差）。
+  - 修复 `first_position_rate` 指标 bug（旧实现误把“顺序不一致率”当作“首选位置胜出率”），更新单测。
+- 最终报告：`docs/final-report.md` §5 已填；README 简历 bullet 数字已更新。
 
-## 当前阻塞 / 下一步
+## 数据层升级（2026-11-23 进行中）
 
-**等待人工标注 judge 样本**（20 条 + 10 组 A/B）：
+用户拍板：当前 6 家酒店/18 房型/30 天合成价格范围太小，升级为动态、实时、联网数据源。
 
-- 阅读：`data/judge/label-sheet.md`
-- 打分：`data/judge/labels.csv` 的 `human_score` 列（1–5）
-- 选择：`data/judge/pairs.csv` 的 `human_choice` 列（A/B/tie）
-- 样本混合了 Round 1（含失败）与 Round 3（修复后），分数应有高有低。
+约束：
 
-标注完成后运行：
+- 范围：真实酒店价格 + 天气 + 交通 + 事件；国内数据优先。
+- 成本：免费额度优先（SerpApi 250 次/月、高德路径规划 5000 次/日、和风天气 5 万次/月、Open-Meteo 免费）。
+- 可复现：必须保持；采用数据源适配器 + 工具级录制回放（snapshot fixtures），合成数据保留为确定性回归集。
+- 评测：现有 30+10 场景不动；新增 replay 属性断言套件，避免绑定具体价格。
 
-```bash
-cd ~/stay-agent
-.venv/bin/stay-agent calibrate \
-  --input data/judge/labels.csv --pairs data/judge/pairs.csv \
-  --real --out reports/judge-calibration.json --md reports/judge-calibration.md
-```
+已完成：
 
-然后把结果填进 `docs/final-report.md` 的「Judge 校准」一节，更新 README 简历 bullet 数字，经用户确认后 push GitHub（`cyrus-leung666`，当前尚未 push）。
+- `sources/` 层：`SnapshotStore`（sha256 请求指纹 + index.jsonl + manifest）、`SourceBundle`、`fetch_json`（429/5xx 重试）。
+- 模式开关：`--source synthetic|live|replay`、`--snapshot`、`--record`；Settings 增加 `STAY_DATA_SOURCE` 等。
+- 新工具：`get_weather`（Open-Meteo）、`get_traffic`（高德驾车）、`search_events`（SerpApi Google Events）。
+- 酒店 live 适配器：`search_hotels`/`find_hotel` 委托 SerpApi Google Hotels；room-level/历史价格暂未实现，返回明确错误。
+- replay 套件：`scenarios/replay/live_replay.yaml` 4 条，demo 快照 4/4 通过，两次运行完全一致；`make eval-replay`。
+- Open-Meteo 真实联网验证：深圳 2026-11-24 起 3 天成功；超出 16 天窗口返回清晰 400。
+- 回归：99 tests passed；synthetic 公开 100%、隐藏 80%（负向对照预期）。
+- 文档：README 数据源章节、`.env.example`、计划文件 `docs/superpowers/plans/2026-11-23-live-data-layer.md`。
+
+待办（等用户 key）：
+
+1. 用户注册 SerpApi + 高德，把 key 填进 `.env`（`STAY_SERPAPI_API_KEY`、`STAY_AMAP_API_KEY`）。
+2. 实测深圳南山/福田酒店与事件覆盖；若覆盖不足，按计划兜底（高德 POI + 本地策展事件快照）。
+3. `--source live --snapshot real-<date> --record` 录制真实快照，再用 replay 跑确定性评测。
+4. 把数据层结果写进 `docs/final-report.md` 新增章节；用户确认后 push GitHub（`cyrus-leung666`，当前尚未 push）。
 
 ## 诚实说明
 

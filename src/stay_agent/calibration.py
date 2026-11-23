@@ -127,9 +127,9 @@ def render_calibration_markdown(result: dict[str, Any]) -> str:
 
     lines.extend([
         "",
-        "## 人工 vs Judge",
+        "## 标注员 vs Judge",
         "",
-        "| 样本 | 人工 | Judge | 理由 |",
+        "| 样本 | 标注员 | Judge | 理由 |",
         "|---|---:|---:|---|",
     ])
     for sample in result["samples"]:
@@ -150,7 +150,7 @@ def render_calibration_markdown(result: dict[str, Any]) -> str:
             f"- 首选位置胜出率：{bias['first_position_rate']:.1%}",
         ])
         if bias.get("human_agreement") is not None:
-            lines.append(f"- 与人工成对偏好一致率：{bias['human_agreement']:.1%}")
+            lines.append(f"- 与标注员成对偏好一致率：{bias['human_agreement']:.1%}")
 
     lines.append("")
     return "\n".join(lines)

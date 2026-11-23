@@ -27,6 +27,7 @@ from .llm import DeepSeekClient, ScriptedLLM
 from .report import load_report, write_markdown
 from .runner import run_suite
 from .scenarios import load_suite
+from .sources import build_sources
 from .tools import ToolRegistry
 
 app = typer.Typer(help="stay-agent: hotel price monitoring agent with eval loop", no_args_is_help=True)
@@ -86,10 +87,18 @@ def run(
     message: str = typer.Argument(..., help="user request"),
     fake: bool = typer.Option(True, "--fake/--real", help="use the scripted LLM or DeepSeek"),
     script: str = typer.Option(None, "--script", help="JSON file with a scripted LLM trajectory"),
+    source: str = typer.Option(None, "--source", help="synthetic | live | replay"),
+    snapshot: str = typer.Option(None, "--snapshot", help="snapshot id for live recording or replay"),
+    record: bool = typer.Option(False, "--record", help="record live responses into the snapshot"),
 ) -> None:
     """Run one task."""
     settings = Settings()
     settings.fake_llm = fake
+    if source:
+        settings.data_source = source
+    if snapshot:
+        settings.snapshot_id = snapshot
+    settings.record_snapshot = record
     settings.ensure_dirs()
     conn = connect(settings.database_path)
     try:
@@ -97,7 +106,11 @@ def run(
             from .db import seed as do_seed
 
             do_seed(conn, settings.data_dir / "seed_hotels.json")
-        tools = ToolRegistry(conn, settings.output_dir)
+        tools = ToolRegistry(
+            conn,
+            settings.output_dir,
+            sources=build_sources(settings),
+        )
         script_data = json.loads(Path(script).read_text(encoding="utf-8")) if script else None
         agent = Agent(_llm(settings, fake, script_data), tools, settings)
         result = agent.run(message)
@@ -117,10 +130,18 @@ def eval_suite(
     out: str = typer.Option("reports/eval.json", "--out"),
     results_out: str = typer.Option(None, "--results-out", help="JSONL with every scenario result"),
     fake: bool = typer.Option(True, "--fake/--real"),
+    source: str = typer.Option(None, "--source", help="synthetic | live | replay"),
+    snapshot: str = typer.Option(None, "--snapshot", help="snapshot id for live recording or replay"),
+    record: bool = typer.Option(False, "--record", help="record live responses into the snapshot"),
 ) -> None:
     """Run a scenario suite and write a JSON report."""
     settings = Settings()
     settings.fake_llm = fake
+    if source:
+        settings.data_source = source
+    if snapshot:
+        settings.snapshot_id = snapshot
+    settings.record_snapshot = record
     settings.ensure_dirs()
     conn = connect(settings.database_path)
     try:
@@ -128,10 +149,16 @@ def eval_suite(
             from .db import seed as do_seed
 
             do_seed(conn, settings.data_dir / "seed_hotels.json")
+        sources = build_sources(settings)
 
         def factory(scenario, repeat):
             faults = scenario.expected.get("faults") or {}
-            tools = ToolRegistry(conn, settings.output_dir, faults=faults)
+            tools = ToolRegistry(
+                conn,
+                settings.output_dir,
+                faults=faults,
+                sources=sources,
+            )
             script = scenario.script if fake else None
             return Agent(_llm(settings, fake, script), tools, settings)
 

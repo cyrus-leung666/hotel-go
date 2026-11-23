@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .models import ToolCall, ToolResult
+from .sources import SourceBundle, SyntheticContext
 
 SIDE_EFFECT_TOOLS = {"export_csv"}
 
@@ -103,6 +104,41 @@ TOOL_SCHEMAS = [
         },
         ["rows"],
     ),
+    _tool(
+        "get_weather",
+        "Get the daily weather forecast for a Shenzhen district over a stay's date range. Read-only. "
+        "Returns condition, min/max temperature and precipitation per day.",
+        {
+            "district": {"type": "string", "description": "深圳行政区，例如 南山区"},
+            "checkin": {"type": "string", "description": "YYYY-MM-DD"},
+            "checkout": {"type": "string", "description": "YYYY-MM-DD"},
+        },
+        ["district", "checkin", "checkout"],
+    ),
+    _tool(
+        "get_traffic",
+        "Estimate traffic and travel time for a Shenzhen district, optionally for an origin/destination pair. "
+        "Read-only. Returns distance, duration and congestion level.",
+        {
+            "district": {"type": "string", "description": "深圳行政区，例如 南山区"},
+            "origin": {"type": "string", "description": "起点，可选"},
+            "destination": {"type": "string", "description": "终点，可选"},
+            "depart_at": {"type": "string", "description": "出发时间 ISO8601，可选"},
+        },
+        ["district"],
+    ),
+    _tool(
+        "search_events",
+        "Search exhibitions, concerts and other events in a Shenzhen district for a date range. Read-only. "
+        "Use this to tell the user what is happening near the hotel during the stay.",
+        {
+            "district": {"type": "string", "description": "深圳行政区，例如 南山区"},
+            "start": {"type": "string", "description": "YYYY-MM-DD"},
+            "end": {"type": "string", "description": "YYYY-MM-DD"},
+            "category": {"type": "string", "description": "分类关键词，可选，例如 展览"},
+        },
+        ["district", "start", "end"],
+    ),
 ]
 
 
@@ -136,11 +172,16 @@ class ToolRegistry:
         conn: sqlite3.Connection,
         output_dir: Path | str,
         faults: dict[str, str] | None = None,
+        sources: SourceBundle | None = None,
+        context_path: Path | str | None = None,
     ) -> None:
         self.conn = conn
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.faults = faults or {}
+        self.sources = sources
+        self.mode = sources.mode if sources is not None else "synthetic"
+        self.context = SyntheticContext(context_path)
         self._fault_cursor: dict[str, int] = {}
         self.handlers: dict[str, Callable[[dict[str, Any]], Any]] = {
             "search_hotels": self.search_hotels,
@@ -149,6 +190,9 @@ class ToolRegistry:
             "get_price_history": self.get_price_history,
             "compare_prices": self.compare_prices,
             "export_csv": self.export_csv,
+            "get_weather": self.get_weather,
+            "get_traffic": self.get_traffic,
+            "search_events": self.search_events,
         }
 
     @property
@@ -220,6 +264,8 @@ class ToolRegistry:
         if not name:
             raise ValueError("name is required")
         district = str(args.get("district", "")).strip()
+        if self.sources is not None and self.sources.hotels is not None:
+            return self.sources.hotels.find(name, district or None)
         sql = (
             "SELECT id, name, district, brand, rating, address "
             "FROM hotels WHERE name LIKE ?"
@@ -244,6 +290,16 @@ class ToolRegistry:
             raise ValueError("district is required")
         nights = _stay_dates(args["checkin"], args["checkout"])
         limit = max(1, min(int(args.get("limit", 5)), 20))
+        if self.sources is not None and self.sources.hotels is not None:
+            return self.sources.hotels.search(
+                district=district,
+                checkin=args["checkin"],
+                checkout=args["checkout"],
+                max_price=args.get("max_price"),
+                min_rating=args.get("min_rating"),
+                brand=str(args.get("brand", "")).strip() or None,
+                limit=limit,
+            )
 
         rows = self.conn.execute(
             """
@@ -294,6 +350,10 @@ class ToolRegistry:
     def get_room_types(self, args: dict[str, Any]) -> dict[str, Any]:
         hotel_id = str(args["hotel_id"])
         nights = _stay_dates(args["checkin"], args["checkout"])
+        if self.sources is not None and self.sources.hotels is not None:
+            return self.sources.hotels.room_types(
+                hotel_id, args["checkin"], args["checkout"]
+            )
         rows = self.conn.execute(
             """
             SELECT rt.name, rt.breakfast, rt.cancelable, p.date, p.price, p.available
@@ -341,6 +401,10 @@ class ToolRegistry:
         room_type = str(args["room_type"])
         days = max(1, min(int(args.get("days", 14)), 30))
         end_date = args.get("end_date")
+        if self.sources is not None and self.sources.hotels is not None:
+            return self.sources.hotels.price_history(
+                hotel_id, room_type, days, end_date
+            )
         if end_date:
             end = _parse_date(end_date)
         else:
@@ -381,6 +445,10 @@ class ToolRegistry:
         if not hotel_ids:
             raise ValueError("hotel_ids is required")
         nights = _stay_dates(args["checkin"], args["checkout"])
+        if self.sources is not None and self.sources.hotels is not None:
+            return self.sources.hotels.compare(
+                hotel_ids, args["checkin"], args["checkout"]
+            )
         result = []
         for hotel_id in hotel_ids[:10]:
             rows = self.conn.execute(
@@ -421,6 +489,61 @@ class ToolRegistry:
                 }
             )
         return {"checkin": args["checkin"], "checkout": args["checkout"], "hotels": result}
+
+    def get_weather(self, args: dict[str, Any]) -> dict[str, Any]:
+        district = str(args.get("district", "")).strip()
+        if not district:
+            raise ValueError("district is required")
+        nights = _stay_dates(args["checkin"], args["checkout"])
+        if self.sources is not None and self.sources.weather is not None:
+            return self.sources.weather.forecast(
+                district, args["checkin"], args["checkout"]
+            )
+        if self.mode != "synthetic":
+            raise ValueError(f"weather source not configured for mode={self.mode}")
+        return self.context.weather(district, [day.isoformat() for day in nights])
+
+    def get_traffic(self, args: dict[str, Any]) -> dict[str, Any]:
+        district = str(args.get("district", "")).strip()
+        if not district:
+            raise ValueError("district is required")
+        origin = str(args.get("origin", "")).strip() or None
+        destination = str(args.get("destination", "")).strip() or None
+        depart_at = args.get("depart_at")
+        if depart_at:
+            try:
+                datetime.fromisoformat(str(depart_at))
+            except ValueError as exc:
+                raise ValueError(f"invalid depart_at: {depart_at!r}") from exc
+            depart_at = str(depart_at)
+        if self.sources is not None and self.sources.traffic is not None:
+            return self.sources.traffic.route(
+                district, origin, destination, depart_at
+            )
+        if self.mode != "synthetic":
+            raise ValueError(f"traffic source not configured for mode={self.mode}")
+        return self.context.traffic(district, origin, destination, depart_at)
+
+    def search_events(self, args: dict[str, Any]) -> dict[str, Any]:
+        district = str(args.get("district", "")).strip()
+        if not district:
+            raise ValueError("district is required")
+        start = _parse_date(args["start"])
+        end = _parse_date(args["end"])
+        if end < start:
+            raise ValueError("end must be on or after start")
+        if (end - start).days > 60:
+            raise ValueError("event window too long: max 60 days")
+        category = str(args.get("category", "")).strip() or None
+        if self.sources is not None and self.sources.events is not None:
+            return self.sources.events.search(
+                district, start.isoformat(), end.isoformat(), category
+            )
+        if self.mode != "synthetic":
+            raise ValueError(f"events source not configured for mode={self.mode}")
+        return self.context.events(
+            district, start.isoformat(), end.isoformat(), category
+        )
 
     def export_csv(self, args: dict[str, Any]) -> dict[str, Any]:
         rows = args.get("rows")

@@ -120,11 +120,14 @@ def position_bias(pairs: Iterable[tuple[str, str]]) -> dict[str, float]:
     if not pairs:
         return {"n": 0, "flip_rate": 0.0, "first_position_rate": 0.0}
     flips = sum(1 for ab, ba in pairs if ab != ba)
-    first = sum(1 for ab, ba in pairs if (ab == "A" and ba == "B") or (ba == "A" and ab == "B"))
+    # In the AB order the first displayed answer is the original A; in the BA
+    # order it is the original B. A judge with no position bias wins from the
+    # first position about half the time.
+    first_wins = sum(1 for ab, _ in pairs if ab == "A") + sum(1 for _, ba in pairs if ba == "B")
     return {
         "n": len(pairs),
         "flip_rate": round(flips / len(pairs), 4),
-        "first_position_rate": round(first / len(pairs), 4),
+        "first_position_rate": round(first_wins / (2 * len(pairs)), 4),
     }
 
 

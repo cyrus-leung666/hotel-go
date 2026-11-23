@@ -1,0 +1,35 @@
+{
+  "district": "南山区",
+  "checkin": "2026-12-20",
+  "checkout": "2026-12-22",
+  "count": 2,
+  "offers": [
+    {
+      "id": "h1",
+      "name": "南山湾景酒店",
+      "district": "南山区",
+      "brand": "湾景",
+      "rating": 4.7,
+      "room_type": "高级大床房",
+      "breakfast": true,
+      "cancelable": true,
+      "price": 388.07,
+      "link": "https://example.test/h1"
+    },
+    {
+      "id": "h2",
+      "name": "前海云栖酒店",
+      "district": "南山区",
+      "brand": "云栖",
+      "rating": 4.6,
+      "room_type": "标准大床房",
+      "breakfast": false,
+      "cancelable": true,
+      "price": 402.47,
+      "link": "https://example.test/h2"
+    }
+  ],
+  "source": "demo-snapshot",
+  "fetched_at": "2026-11-23T00:00:00+08:00",
+  "note": "Demo snapshot generated from synthetic data; replace with a real SerpApi capture."
+}

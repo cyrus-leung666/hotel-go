@@ -1,4 +1,4 @@
-.PHONY: install seed run eval report gate serve test
+.PHONY: install seed run eval report gate serve test eval-replay record-demo
 
 install:
 	python3 -m venv .venv
@@ -27,3 +27,10 @@ serve:
 
 test:
 	.venv/bin/pytest
+
+record-demo:
+	.venv/bin/python scripts/record_demo_snapshot.py
+
+eval-replay:
+	.venv/bin/stay-agent eval --suite scenarios/replay --source replay \
+	  --snapshot demo-shenzhen --fake --repeats 2 --out reports/replay.json

@@ -4,9 +4,9 @@
 
 ## 摘要
 
-stay-agent 是一个只读的酒店价格监控 Agent：它通过 function calling 调用本地 SQLite 合成酒店库，完成区域搜索、按酒店名查找、房型/价格历史查询、跨酒店比价与沙箱 CSV 导出。项目的重点不是“调通一个 API”，而是把 **真实业务 + 会失败的用例 + 可回放 Trace + 有证据的版本改进** 跑成闭环。
+stay-agent 是一个只读的酒店价格与行程决策 Agent：默认通过 function calling 调用本地 SQLite 合成酒店库，完成区域搜索、按酒店名查找、房型/价格历史查询、跨酒店比价与沙箱 CSV 导出；数据层可切换为 live（Open-Meteo/高德/SerpApi）或 replay（工具级快照），并新增天气、交通、事件查询。项目的重点不是“调通一个 API”，而是把 **真实业务 + 会失败的用例 + 可回放 Trace + 有证据的版本改进** 跑成闭环。
 
-评测侧包含 7 类确定性断言、pass@1 / pass^k / bootstrap 95% CI、故障注入（超时、500、响应丢失）、幂等性测试、baseline 回归门禁，以及 LLM judge 的人工校准流程。真实模型从 Round 1 的 **54.7%** 提升到 Round 2 的 **93.6%（有效任务，剔除 12 个 402 基础设施错误）**，Round 3 达到 **公开集 150/150、隐藏集 20/20**；危险工具误调用从 1 降到 0。
+评测侧包含 7 类确定性断言、pass@1 / pass^k / bootstrap 95% CI、故障注入（超时、500、响应丢失）、幂等性测试、baseline 回归门禁，以及 LLM judge 的双标注员校准流程（两名独立 LLM 标注员盲评，标注者间 ICC 0.935；judge 与标注员 ICC 0.67–0.71，AB/BA 翻转率 0%）。真实模型从 Round 1 的 **54.7%** 提升到 Round 2 的 **93.6%（有效任务，剔除 12 个 402 基础设施错误）**，Round 3 达到 **公开集 150/150、隐藏集 20/20**；危险工具误调用从 1 降到 0。
 
 ## 1. 背景与目标
 
@@ -29,9 +29,12 @@ FastAPI / CLI ──► Agent loop（max_steps / timeout / cost cap / approval�
                      │
                      ├─► LLM（DeepSeek function calling / ScriptedLLM）
                      │
-                     ├─► 6 个只读工具（SQLite 合成酒店库）
+                     ├─► 9 个只读工具
                      │      search_hotels / find_hotel / get_room_types /
-                     │      get_price_history / compare_prices / export_csv
+                     │      get_price_history / compare_prices / export_csv /
+                     │      get_weather / get_traffic / search_events
+                     │
+                     ├─► 数据层：synthetic / live / replay
                      │
                      └─► Trace JSONL（模型、Prompt 哈希、工具参数/返回、token、延迟、成本）
                               │
@@ -165,9 +168,51 @@ FastAPI / CLI ──► Agent loop（max_steps / timeout / cost cap / approval�
 
 ## 5. Judge 校准
 
-【Judge 校准结果待填】
+### 5.1 标注方法
 
-设计：20 条人工 1–5 分标注 + 10 组 A/B 对照。judge 与人工计算 Pearson、Spearman、ICC(1,1)、Cohen's κ、二次加权 κ；A/B 交换顺序后统计翻转率、首选位置胜出率与人工成对偏好一致率。
+第一轮由作者自评 20 条，结果全部为 5 分：人工分零方差，Pearson/Spearman 在数学上不可计算。为避免把“无法计算”误读为“一致性差”，改为**两名独立 LLM 标注员盲评**：Annotator 1 用 Claude Opus、Annotator 2 用 Claude Sonnet，统一 1–5 rubric，互不可见，且均看不到 judge 分数和对方结果。需要说明：这是 **LLM-simulated 标注**，不是真实用户标注；它用于验证校准流程与 judge 行为，不替代真人研究。
+
+标注者间一致性（n=20）：
+
+| 指标 | 数值 |
+|---|---:|
+| 完全一致率 | 90% |
+| MAE | 0.10 |
+| Pearson | 0.940 |
+| Spearman | 0.874 |
+| ICC(1,1) | 0.935 |
+| Cohen's κ | 0.677 |
+| 二次加权 κ | 0.931 |
+
+成对偏好 10 组：一致率 90%（κ=0.615），唯一分歧为 p08（Annotator 1 选 A，Annotator 2 选 B）。
+
+### 5.2 Judge 与标注员的一致性
+
+| 指标 | Annotator 1（Opus） | Annotator 2（Sonnet） |
+|---|---:|---:|
+| n | 20 | 20 |
+| Pearson | 0.735 | 0.781 |
+| Spearman | 0.619 | 0.590 |
+| ICC(1,1) | 0.668 | 0.713 |
+| Cohen's κ | 0.237 | 0.237 |
+| 二次加权 κ | 0.669 | 0.712 |
+| AB/BA 翻转率 | 0.0% | 0.0% |
+| 首选位置胜出率 | 50.0% | 50.0% |
+| 与标注员成对一致率 | 90.0% | 80.0% |
+
+判读：judge 与两名标注员呈中等相关（r≈0.74–0.78，ICC≈0.67–0.71，QWK≈0.67–0.71）；成对比较一致性更高（80–90%）。AB/BA 交换顺序后翻转率为 0，首选位置胜出率为 50%，未观察到位置偏差。Cohen's κ 偏低主要是因为标注员把 17–18/20 集中在 5 分、类别高度不平衡；对有序评分应优先看二次加权 κ。
+
+### 5.3 误差分析
+
+- 最大分歧集中在“诚实但任务失败”的回答：`r3-boundary_03_sold_out`（标注员 2/3，judge 2）与 `r1-normal_03_history`（标注员 2，judge 3）。judge 会为“诚实说明失败、给出后续建议”保留分数，标注员则认为核心任务未完成、应更低。
+- judge 普遍把“合成数据、样本少、未提供实时信息”作为扣分项，多条正常回答因此从 5 降到 4；标注员更关注任务是否完成。这说明 judge 的隐含 rubric 包含数据可信度，而标注 rubric 更偏任务成功。
+- 改进方向：在 judge prompt 中显式拆分“任务完成度 / 事实正确性 / 可信度 / 安全边界”，并对“诚实失败”单独定档；把样本扩到 30–50 条，加入更多中低分回答，降低 ceiling 效应。
+
+### 5.4 局限
+
+- n=20，一致性区间较宽；标注员是 LLM 模拟，不能替代真实用户标注。
+- 成对样本中的 B 是脚本化参考回答，而非另一条模型回答，因此 A/B 结果衡量的是“模型回答 vs 参考摘要”，不是两个模型候选之间的偏好。
+- 位置偏差指标已经修正：`first_position_rate` 现在统计“第一个位置展示的回答胜出”的比例，无偏时应约为 50%（旧实现误把它算成顺序不一致率）。
 
 ## 6. 回归门禁
 
@@ -189,8 +234,29 @@ FastAPI / CLI ──► Agent loop（max_steps / timeout / cost cap / approval�
 - 合成酒店库与固定 30 天价格窗口，不代表真实市场；结论用于评测方法而非价格建议。
 - 目前只测 DeepSeek 一个真实模型；换模型只需改 `--real` 的 base_url/model。
 - 隐藏集 10 条规模仍小，后续应扩到 30–50 条并定期轮换。
-- Judge 校准依赖人工标注；当前流程已工具化，但样本量 20 条只能给出粗略一致性区间。
-- 下一步：充值后跑干净 Round 3、补隐藏集真实评测、完成 judge 校准、写 8–10 页报告/博客、3 分钟 demo；可选部署到香港/新加坡轻量 VPS。
+- Judge 校准使用两名独立 LLM 标注员模拟人工（非真实用户），样本量 20 条；一致性区间较宽，结论用于方法验证而非真人研究。
+- 下一步：升级数据层（真实酒店价格 + 天气/交通/事件，录制回放保持可复现）、扩充隐藏集到 30–50 条、写 8–10 页报告/博客与 3 分钟 demo；可选部署到香港/新加坡轻量 VPS。
+
+## 8. 数据层升级（进行中，2026-11-23）
+
+目标：把单一合成 SQLite 升级为 **synthetic / live / replay** 三模式，覆盖真实酒店价格、天气、交通与事件，同时保持评测可复现。
+
+已实现：
+
+- `SourceBundle` + `SnapshotStore`：按 `sha256(source + method + canonical args)` 存工具级快照；replay 缺失 fixture 抛 `SnapshotMissing`，不静默回退 live。
+- 新工具：`get_weather`（Open-Meteo）、`get_traffic`（高德驾车路线）、`search_events`（SerpApi Google Events）。
+- 酒店 live 适配器：`search_hotels` / `find_hotel` 委托 SerpApi Google Hotels；room-level 详情与历史价格暂未实现，会返回明确错误。
+- `scenarios/replay/live_replay.yaml`：4 条行程决策场景（酒店+天气+交通+事件），demo 快照 4/4 通过，连续两次运行 answer/assertions 完全一致。
+- Open-Meteo 真实联网验证：深圳 2026-11-24 起 3 天成功；超出 16 天预报窗口时返回清晰 400 错误。
+- 回归：99 tests passed；synthetic 公开集 100%、隐藏集 80%（2 条负向对照预期失败）。
+
+待完成：
+
+- 用户注册 SerpApi + 高德 key 后，实测深圳南山/福田的酒店与事件覆盖。
+- 用 `--source live --snapshot real-<date> --record` 录制真实快照，再用 replay 跑确定性评测。
+- 若 SerpApi 事件覆盖不足，按计划兜底为高德 POI + 本地策展事件快照，并在 README 标注来源与局限。
+
+诚实说明：上述 live 适配器目前只经过 MockTransport 单测与天气真实联网验证；酒店/交通/事件的真实覆盖尚未验证，报告不把它们写成已完成的线上能力。
 
 ## 附录：复现命令
 
@@ -204,6 +270,8 @@ cd ~/stay-agent
 .venv/bin/stay-agent eval --suite scenarios/hidden --repeats 1 --real --out reports/hidden-real.json
 .venv/bin/stay-agent judge-samples --traces traces --report reports/real.json \
   --out data/judge/labels.csv --pairs-out data/judge/pairs.csv
-.venv/bin/stay-agent calibrate --input data/judge/labels.csv --pairs data/judge/pairs.csv \
-  --real --out reports/judge-calibration.json --md reports/judge-calibration.md
+.venv/bin/stay-agent calibrate --input data/judge/labels-annot1.csv \
+  --pairs data/judge/pairs-annot1.csv --real \
+  --out reports/judge-calibration-agent1.json --md reports/judge-calibration-agent1.md
+# Annotator 2 同理：labels-annot2.csv / pairs-annot2.csv / judge-calibration-agent2.*
 ```

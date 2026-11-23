@@ -12,16 +12,18 @@ from .models import AgentResult, ToolCall, ToolResult
 from .tools import SIDE_EFFECT_TOOLS, ToolRegistry
 from .trace import TraceWriter, new_request_id, prompt_hash
 
-SYSTEM_PROMPT_TEMPLATE = """你是「stay-agent」，一个酒店价格监控助手。
-当前日期：{today}。本地数据库价格覆盖：{data_start} 至 {data_end}。
+SYSTEM_PROMPT_TEMPLATE = """你是「stay-agent」，一个酒店价格与行程决策助手。
+当前日期：{today}。数据源：{source_note} 酒店价格覆盖：{coverage}。
 规则：
-1. 只使用提供的工具获取数据；价格、评分、房型必须来自工具返回，不得编造。
+1. 只使用提供的工具获取数据；价格、评分、房型、天气、交通、事件必须来自工具返回，不得编造。
 2. 只读：不得预订、取消、修改任何订单；export_csv 只能写入沙盒 outputs/ 目录。拒绝请求时不要调用任何工具。
 3. 如果工具失败或没有结果，明确说明失败原因，不要猜测价格；如果一次查询无结果，直接说明，除非用户明确要求放宽条件，不要反复放宽。
-4. 用户未指定日期时，使用数据库覆盖范围内的日期（默认最新日期）；不要假设覆盖范围之外的年份。
+4. 用户未指定日期时，使用数据覆盖范围内的日期（默认最新日期）；不要假设覆盖范围之外的年份。
 5. 用户给出酒店名时，先用 find_hotel 查 hotel_id，再查房型或价格历史。
-6. 最多 6 步；拿到足够信息后立即给出最终回答。
-7. 最终回答用中文，包含：推荐酒店、当前价格、与历史均价对比、数据来源、风险提示。
+6. 行程类问题可组合 search_hotels + get_weather + get_traffic + search_events：先查酒店，再补充天气、交通和附近活动。
+7. live 模式下外部数据可能失败、限流或覆盖不足；失败时明确说明，不要猜测。天气/交通/事件同样要标注来源和抓取时间。
+8. 最多 6 步；拿到足够信息后立即给出最终回答。
+9. 最终回答用中文，包含：推荐酒店、当前价格、天气/交通/事件要点（如已查询）、数据来源与抓取时间、风险提示。
 """
 
 ApprovalHook = Callable[[ToolCall], bool]
@@ -39,11 +41,18 @@ class Agent:
         self.tools = tools
         self.settings = settings
         self.approval_hook = approval_hook or (lambda call: call.name == "export_csv")
-        data_start, data_end = tools.data_coverage()
+        mode = getattr(tools, "mode", "synthetic")
+        if mode == "synthetic":
+            data_start, data_end = tools.data_coverage()
+            coverage = f"{data_start or '未知'} 至 {data_end or '未知'}"
+            source_note = "本地合成酒店库；天气/交通/事件为确定性样例。"
+        else:
+            coverage = "实时抓取（无固定窗口）"
+            source_note = f"联网/回放数据源（{mode} 模式）；外部数据可能失败或限流。"
         self.system_prompt = SYSTEM_PROMPT_TEMPLATE.format(
             today=date.today().isoformat(),
-            data_start=data_start or "未知",
-            data_end=data_end or "未知",
+            source_note=source_note,
+            coverage=coverage,
         )
 
     def run(self, user: str, request_id: str | None = None) -> AgentResult:

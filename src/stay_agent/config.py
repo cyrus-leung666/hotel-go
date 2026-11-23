@@ -29,6 +29,19 @@ class Settings(BaseSettings):
     trace_dir: Path = Path("traces")
     db_path: Path | None = None
 
+    # Data source: synthetic (default), live (real APIs), replay (snapshots).
+    data_source: str = "synthetic"
+    snapshot_dir: Path = Path("data/snapshots")
+    snapshot_id: str | None = None
+    record_snapshot: bool = False
+    synthetic_context_path: Path = Path("data/synthetic_context.json")
+
+    # Free-tier provider keys. Never commit .env.
+    serpapi_api_key: str = ""
+    amap_api_key: str = ""
+    qweather_api_key: str = ""
+    weather_provider: str = "open_meteo"
+
     @property
     def database_path(self) -> Path:
         return self.db_path or (self.data_dir / "stay.db")
