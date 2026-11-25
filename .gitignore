@@ -9,3 +9,6 @@ outputs/
 traces/
 reports/
 .DS_Store
+
+# Superpowers plans/specs are local-only; never push to a remote.
+docs/superpowers/
