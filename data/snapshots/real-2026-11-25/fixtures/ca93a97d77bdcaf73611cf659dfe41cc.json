@@ -1,0 +1,47 @@
+{
+  "district": "南山区",
+  "checkin": "2026-11-27",
+  "checkout": "2026-11-29",
+  "count": 17,
+  "offers": [
+    {
+      "id": "ChoIot-Y99blp6mrARoNL2cvMTFoMDgxZm5wdBAB",
+      "name": "H Life Hotel",
+      "district": "南山区",
+      "brand": "4 星级酒店",
+      "rating": 4.0,
+      "room_type": "最低价房型",
+      "breakfast": null,
+      "cancelable": null,
+      "price": 243.0,
+      "link": ""
+    },
+    {
+      "id": "ChkI0KylwpSN7pJgGg0vZy8xMWx0OW54ZnNoEAE",
+      "name": "RANZ Lanz Hotel Shenzhen Vanke Yuncheng",
+      "district": "南山区",
+      "brand": "",
+      "rating": 4.7,
+      "room_type": "最低价房型",
+      "breakfast": null,
+      "cancelable": null,
+      "price": 245.0,
+      "link": ""
+    },
+    {
+      "id": "ChoIvZWs857o3reHARoNL2cvMTFoMDgxbmdxchAB",
+      "name": "Lavande Hotel",
+      "district": "南山区",
+      "brand": "3 星级酒店",
+      "rating": 4.0,
+      "room_type": "最低价房型",
+      "breakfast": null,
+      "cancelable": null,
+      "price": 271.0,
+      "link": ""
+    }
+  ],
+  "source": "serpapi-google-hotels",
+  "fetched_at": "2026-11-25T08:14:08+00:00",
+  "note": "Google Hotels prices are nightly minimums in CNY; room-level details may differ."
+}

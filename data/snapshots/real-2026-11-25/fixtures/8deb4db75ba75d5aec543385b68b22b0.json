@@ -1,0 +1,25 @@
+{
+  "district": "南山区",
+  "checkin": "2026-11-27",
+  "checkout": "2026-11-29",
+  "days": [
+    {
+      "date": "2026-11-27",
+      "condition": "多云",
+      "weather_code": 2,
+      "temp_min_c": 16.3,
+      "temp_max_c": 25.5,
+      "precip_mm": 0.0
+    },
+    {
+      "date": "2026-11-28",
+      "condition": "阴",
+      "weather_code": 3,
+      "temp_min_c": 16.7,
+      "temp_max_c": 26.7,
+      "precip_mm": 0.0
+    }
+  ],
+  "source": "open-meteo",
+  "fetched_at": "2026-11-25T08:14:04+00:00"
+}

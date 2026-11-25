@@ -87,22 +87,28 @@ cp .env.example .env
 ```bash
 cp .env.example .env
 # 填入 STAY_SERPAPI_API_KEY 和 STAY_AMAP_API_KEY；天气默认 Open-Meteo，无需 key
-.venv/bin/stay-agent run "深圳南山 2026-12-20 到 2026-12-22 酒店 + 天气 + 交通 + 活动" \
+.venv/bin/stay-agent run "深圳南山 2026-11-27 到 2026-11-29 酒店 + 天气 + 交通 + 活动" \
   --real --source live
 ```
 
-录制一次快照，之后用 `replay` 离线评测：
+录制一次快照，之后用 `replay` 离线评测（`scenarios/live` 是近日期套件；Open-Meteo 只支持未来 16 天，远期日期会返回 400）：
 
 ```bash
-.venv/bin/stay-agent eval --suite scenarios/replay --source live \
-  --snapshot real-2026-11-23 --record --fake --out reports/replay-record.json
-.venv/bin/stay-agent eval --suite scenarios/replay --source replay \
-  --snapshot real-2026-11-23 --fake --out reports/replay.json
+.venv/bin/stay-agent eval --suite scenarios/live --source live \
+  --snapshot real-2026-11-25 --record --fake --out reports/live-record.json
+.venv/bin/stay-agent eval --suite scenarios/live --source replay \
+  --snapshot real-2026-11-25 --fake --repeats 2 --out reports/live-replay.json \
+  --results-out reports/live-replay.jsonl
 ```
 
-快照按 `sha256(source + method + canonical args)` 存在 `data/snapshots/<id>/`，回放时逐字节返回录制时的响应（包括 `fetched_at`），不联网、不消耗配额。`replay` 缺少 fixture 会明确报 `SnapshotMissing`，不会静默回退到 live。仓库自带 `demo-shenzhen` 快照（由合成数据生成），用于跑通回放链路；真实数据请用上面的 `--record` 重新录制。
+快照按 `sha256(source + method + canonical args)` 存在 `data/snapshots/<id>/`，回放时逐字节返回录制时的响应（包括 `fetched_at`），不联网、不消耗配额。`replay` 缺少 fixture 会明确报 `SnapshotMissing`，不会静默回退到 live。仓库自带两个快照：`demo-shenzhen`（由合成数据生成，供离线 CI/演示）和 `real-2026-11-25`（真实 SerpApi/高德/Open-Meteo 录制，含 manifest）。
 
-覆盖/额度说明：SerpApi Google Hotels/Events 在中国大陆的覆盖需实测；高德 POI 搜索个人额度仅 100 次/日，本项目只用来做少量地标解析；天气用 Open-Meteo 全球坐标，若大陆访问不稳定可换和风天气。Open-Meteo 只提供未来 16 天预报，demo 快照用 12 月是为了对齐合成酒店窗口；真实录制请用近日期（如 +1~+3 天），否则天气会返回 400。
+覆盖/额度说明（2026-11-25 实测）：
+
+- **SerpApi Google Hotels**：深圳南山区可用，录制样本 17 家、¥243–271/晚；room-level 详情与历史价格未实现。
+- **SerpApi Google Events**：对深圳只认英文城市级查询（`Shenzhen events/concerts/exhibitions`）；中文和区级查询实测返回 0。工具返回 `scope=city`，区县仅按场馆地址尽力检测，8 条录制样本均只能标为“深圳市”。Google 的“无结果”提示按空结果处理，不报异常。
+- **Open-Meteo**：只提供未来 16 天预报；真实网络偶发 SSL 握手超时，`fetch_json` 有 2 次指数退避重试。
+- **高德**：驾车路线正常（深圳湾口岸→南山科技园 5.95 km / 25.8 min）；POI 搜索个人额度仅 100 次/日，本项目不做批量。
 
 ## 故障注入与幂等
 
@@ -211,13 +217,14 @@ stay-agent/
 │   └── trace.py        # JSONL Trace
 ├── scenarios/          # 30 条公开场景
 │   ├── hidden/         # 10 条隐藏挑战场景（含 2 条负向对照）
-│   └── replay/         # replay 属性断言套件（4 条）
-├── scripts/            # record_demo_snapshot.py
+│   ├── replay/         # replay 属性断言套件（4 条）
+│   └── live/           # 近日期 live 录制套件（3 条）
+├── scripts/            # live_smoke.py / record_demo_snapshot.py
 ├── baselines/          # 锁定的基线报告（core / hidden）
 ├── tests/              # 工具、断言、runner、gate、report、API、judge、sources
 ├── data/seed_hotels.json
 ├── data/synthetic_context.json
-├── data/snapshots/     # 工具级录制快照（demo-shenzhen 等）
+├── data/snapshots/     # 录制快照（demo-shenzhen / real-2026-11-25）
 ├── docs/
 ├── Dockerfile
 └── .github/workflows/ci.yml

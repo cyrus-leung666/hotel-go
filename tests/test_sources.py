@@ -39,6 +39,17 @@ def test_snapshot_record_and_replay(tmp_path):
     assert '"entries": 1' in manifest
 
 
+def test_snapshot_record_dedupes_repeated_keys(tmp_path):
+    record = SnapshotStore(tmp_path, "demo", record=True)
+    record.put("k1", {"n": 1})
+    record.put("k1", {"n": 2})
+
+    lines = (tmp_path / "demo" / "index.jsonl").read_text(encoding="utf-8").splitlines()
+
+    assert len(lines) == 1
+    assert SnapshotStore(tmp_path, "demo").get("k1") == {"n": 2}
+
+
 def test_snapshot_missing_key_raises(tmp_path):
     record = SnapshotStore(tmp_path, "demo", record=True)
     record.put("k1", {"ok": True})

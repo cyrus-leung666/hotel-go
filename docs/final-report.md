@@ -235,28 +235,40 @@ FastAPI / CLI ──► Agent loop（max_steps / timeout / cost cap / approval�
 - 目前只测 DeepSeek 一个真实模型；换模型只需改 `--real` 的 base_url/model。
 - 隐藏集 10 条规模仍小，后续应扩到 30–50 条并定期轮换。
 - Judge 校准使用两名独立 LLM 标注员模拟人工（非真实用户），样本量 20 条；一致性区间较宽，结论用于方法验证而非真人研究。
-- 下一步：升级数据层（真实酒店价格 + 天气/交通/事件，录制回放保持可复现）、扩充隐藏集到 30–50 条、写 8–10 页报告/博客与 3 分钟 demo；可选部署到香港/新加坡轻量 VPS。
+- 下一步：扩充隐藏集到 30–50 条、写 8–10 页报告/博客与 3 分钟 demo；可选部署到香港/新加坡轻量 VPS。
 
-## 8. 数据层升级（进行中，2026-11-23）
+## 8. 数据层升级（2026-11-25 完成）
 
 目标：把单一合成 SQLite 升级为 **synthetic / live / replay** 三模式，覆盖真实酒店价格、天气、交通与事件，同时保持评测可复现。
 
 已实现：
 
-- `SourceBundle` + `SnapshotStore`：按 `sha256(source + method + canonical args)` 存工具级快照；replay 缺失 fixture 抛 `SnapshotMissing`，不静默回退 live。
+- `SourceBundle` + `SnapshotStore`：按 `sha256(source + method + canonical args)` 存工具级快照；replay 缺失 fixture 抛 `SnapshotMissing`，不静默回退 live；录制时相同请求只保留一条 index 记录。
 - 新工具：`get_weather`（Open-Meteo）、`get_traffic`（高德驾车路线）、`search_events`（SerpApi Google Events）。
 - 酒店 live 适配器：`search_hotels` / `find_hotel` 委托 SerpApi Google Hotels；room-level 详情与历史价格暂未实现，会返回明确错误。
 - `scenarios/replay/live_replay.yaml`：4 条行程决策场景（酒店+天气+交通+事件），demo 快照 4/4 通过，连续两次运行 answer/assertions 完全一致。
-- Open-Meteo 真实联网验证：深圳 2026-11-24 起 3 天成功；超出 16 天预报窗口时返回清晰 400 错误。
-- 回归：99 tests passed；synthetic 公开集 100%、隐藏集 80%（2 条负向对照预期失败）。
+- `scenarios/live/live_replay.yaml`：3 条近日期场景（2026-11-27~29），用于录制真实快照；`--source live --record` 录制 3/3，`--source replay` 6/6（2 次重复），连续两次运行完全一致。
+- 真实快照 `real-2026-11-25`：4 个 fixture（17 家酒店、8 场活动、2 天天气、1 条路线），manifest 记录 providers/as_of/entries。
+- 回归：103 tests passed；synthetic 公开集 100%、隐藏集 80%（2 条负向对照预期失败）。
 
-待完成：
+真实联网 smoke（2026-11-25，南山区，2026-11-26~28）：
 
-- 用户注册 SerpApi + 高德 key 后，实测深圳南山/福田的酒店与事件覆盖。
-- 用 `--source live --snapshot real-<date> --record` 录制真实快照，再用 replay 跑确定性评测。
-- 若 SerpApi 事件覆盖不足，按计划兜底为高德 POI + 本地策展事件快照，并在 README 标注来源与局限。
+| 数据源 | 实测结果 |
+|---|---|
+| Open-Meteo 天气 | 2 天预报成功（多云，16.3–25.5°C） |
+| SerpApi Google Hotels | 16 家真实酒店，返回人民币每晚最低价 |
+| SerpApi Google Events | 窗口内 3 条真实活动 |
+| 高德驾车路线 | 深圳湾口岸→南山科技园 5.95 km / 25.8 min（heavy） |
 
-诚实说明：上述 live 适配器目前只经过 MockTransport 单测与天气真实联网验证；酒店/交通/事件的真实覆盖尚未验证，报告不把它们写成已完成的线上能力。
+覆盖与局限（实测）：
+
+- SerpApi Google Hotels：深圳南山区覆盖可用；录制样本 17 家，价格 ¥243–271/晚（录制时点），评分 4.0/4.7。
+- SerpApi Google Events：对深圳只认英文城市级查询（`Shenzhen events/concerts/exhibitions`）；中文查询和区级查询（`南山区 活动`、`Nanshan events`）均返回 0。适配器改为城市级查询，把 Google 的“无结果”提示视为空结果而非异常，并按场馆地址检测区县；录制样本 8 条全部只能标为“深圳市”，说明区级定位不可靠。
+- Open-Meteo 只提供未来 16 天预报；远期日期返回 400。真实快照使用 +2~+4 天窗口。
+- 网络可达性有抖动：首次 live smoke 的 Open-Meteo SSL 握手超时，复测成功；`fetch_json` 已有 2 次指数退避重试。
+- 真实录制使用 `--fake`（ScriptedLLM），目的是只验证数据层，不引入模型随机性；真实 LLM 的 30+10 场景评测仍是第 4–6 节的 synthetic 结果。
+
+诚实说明：Google Events 的区级覆盖不成立，本项目没有把它包装成“附近活动”的精确能力；在 demo 中它提供城市级活动参考，并在工具返回中标注 `scope=city`。
 
 ## 附录：复现命令
 

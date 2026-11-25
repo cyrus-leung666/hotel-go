@@ -129,8 +129,9 @@ TOOL_SCHEMAS = [
     ),
     _tool(
         "search_events",
-        "Search exhibitions, concerts and other events in a Shenzhen district for a date range. Read-only. "
-        "Use this to tell the user what is happening near the hotel during the stay.",
+        "Search exhibitions, concerts and other events in Shenzhen for a date range. Read-only. "
+        "Coverage is city-level (Google Events); district is a hint and per-event district is best-effort. "
+        "Use this to tell the user what is happening in the city during the stay.",
         {
             "district": {"type": "string", "description": "深圳行政区，例如 南山区"},
             "start": {"type": "string", "description": "YYYY-MM-DD"},

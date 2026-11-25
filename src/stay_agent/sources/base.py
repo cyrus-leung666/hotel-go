@@ -93,6 +93,8 @@ class SnapshotStore:
         path.write_text(
             json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
         )
+        if key in self._index:
+            return path
         self._index[key] = rel
         index = self.dir / "index.jsonl"
         with index.open("a", encoding="utf-8") as fh:

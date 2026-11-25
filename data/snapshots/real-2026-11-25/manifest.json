@@ -1,0 +1,13 @@
+{
+  "snapshot_id": "real-2026-11-25",
+  "created_at": "2026-11-25T08:14:42+00:00",
+  "as_of": "2026-11-25T08:14:42+00:00",
+  "providers": [
+    "open-meteo",
+    "amap",
+    "serpapi-google-hotels",
+    "serpapi-google-events"
+  ],
+  "schema_version": 1,
+  "entries": 4
+}

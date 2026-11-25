@@ -16,9 +16,58 @@ from .base import (
 )
 
 
+_CATEGORY_QUERIES = {
+    "展览": "exhibitions",
+    "展会": "exhibitions",
+    "展": "exhibitions",
+    "演唱会": "concerts",
+    "音乐会": "concerts",
+    "演出": "concerts",
+}
+
+_SHENZHEN_DISTRICTS = (
+    "南山区",
+    "福田区",
+    "罗湖区",
+    "宝安区",
+    "龙岗区",
+    "盐田区",
+    "龙华区",
+    "坪山区",
+    "光明区",
+    "大鹏新区",
+)
+
+
 def _stable_id(*parts: str) -> str:
     digest = hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()
     return f"evt-{digest[:12]}"
+
+
+def _query_for(category: str | None) -> str:
+    """Google Events indexes English city-level queries for Shenzhen.
+
+    District names and Chinese keywords return zero results in practice, so the
+    query is deliberately city-level; district is detected from the venue
+    address afterwards.
+    """
+    topic = _CATEGORY_QUERIES.get((category or "").strip())
+    return f"Shenzhen {topic or 'events'}"
+
+
+def _is_no_results(message: str) -> bool:
+    lowered = message.lower()
+    return (
+        "hasn't returned any results" in lowered
+        or "has not returned any results" in lowered
+    )
+
+
+def _detect_district(text: str) -> str:
+    for name in _SHENZHEN_DISTRICTS:
+        if name in text:
+            return name
+    return "深圳市"
 
 
 def _parse_event_date(text: str, default_year: int) -> str:
@@ -81,12 +130,11 @@ class SerpApiEvents:
         end: str,
         category: str | None,
     ) -> dict[str, Any]:
-        query = f"{district} 深圳 {category or '活动'}"
         payload = fetch_json(
             self.BASE_URL,
             params={
                 "engine": "google_events",
-                "q": query,
+                "q": _query_for(category),
                 "location": "Shenzhen, Guangdong, China",
                 "gl": "cn",
                 "hl": "zh-cn",
@@ -95,11 +143,12 @@ class SerpApiEvents:
             transport=self.transport,
             timeout_s=self.timeout_s,
         )
-        if payload.get("error"):
-            raise SourceError(f"serpapi google_events error: {payload['error']}")
+        error = payload.get("error")
+        if error and not _is_no_results(str(error)):
+            raise SourceError(f"serpapi google_events error: {error}")
         items = payload.get("events_results") or []
         default_year = int(start[:4])
-        events = [self._to_event(item, district, category, default_year) for item in items]
+        events = [self._to_event(item, category, default_year) for item in items]
         window_events = [
             event
             for event in events
@@ -110,17 +159,21 @@ class SerpApiEvents:
             "start": start,
             "end": end,
             "category": category,
+            "scope": "city",
             "count": len(window_events),
             "events": window_events,
             "source": "serpapi-google-events",
             "fetched_at": utc_now(),
-            "note": "Google Events dates are parsed from display strings; verify with the venue before relying on them.",
+            "note": (
+                "Google Events covers Shenzhen at city level and indexes English queries; "
+                "district is detected from the venue address and may be 深圳市. "
+                "Dates are parsed from display strings; verify with the venue."
+            ),
         }
 
     def _to_event(
         self,
         item: dict[str, Any],
-        district: str,
         category: str | None,
         default_year: int,
     ) -> dict[str, Any]:
@@ -131,6 +184,8 @@ class SerpApiEvents:
         address = item.get("address") or []
         title = str(item.get("title") or "")
         venue_name = str(venue.get("name") or (address[0] if address else ""))
+        address_text = " ".join(str(part) for part in address)
+        district = _detect_district(f"{venue_name} {address_text}")
         return {
             "id": _stable_id(title, start_text, venue_name),
             "title": title,

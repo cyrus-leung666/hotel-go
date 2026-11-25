@@ -1,0 +1,19 @@
+{
+  "district": "南山区",
+  "origin": "深圳湾口岸",
+  "destination": "南山科技园",
+  "depart_at": "2026-11-27T09:00:00+08:00",
+  "routes": [
+    {
+      "origin": "深圳湾口岸",
+      "destination": "南山科技园",
+      "distance_km": 5.95,
+      "duration_min": 25.8,
+      "congestion": "heavy",
+      "traffic_lights": 12
+    }
+  ],
+  "source": "amap",
+  "fetched_at": "2026-11-25T08:14:06+00:00",
+  "note": "Amap driving API does not accept a departure time; duration reflects live traffic at call time."
+}

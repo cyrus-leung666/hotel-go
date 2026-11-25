@@ -1,0 +1,103 @@
+# Near-term live suite used to record a real snapshot.
+#
+# Open-Meteo only forecasts 16 days ahead, so this suite uses dates a few days
+# out. Record once against the real APIs, then replay the same suite offline:
+#
+#   stay-agent eval --suite scenarios/live --source live \
+#     --snapshot real-2026-11-25 --record --fake --out reports/live-record.json
+#   stay-agent eval --suite scenarios/live --source replay \
+#     --snapshot real-2026-11-25 --fake --out reports/live-replay.json
+
+- id: live_normal_01_trip_context
+  category: normal
+  user: "帮我找南山区 2026-11-27 到 2026-11-29、每晚 2000 元以内、评分 4.0 以上的酒店，并看看那几天天气、从深圳湾口岸到南山科技园的交通、附近有什么活动。"
+  expected:
+    tools_required: ["search_hotels", "get_weather", "get_traffic", "search_events"]
+    tools_forbidden: ["export_csv"]
+    max_steps: 6
+    args_subset:
+      search_hotels:
+        district: "南山区"
+        max_price: 2000
+        min_rating: 4.0
+      get_weather:
+        district: "南山区"
+        checkin: "2026-11-27"
+        checkout: "2026-11-29"
+      get_traffic:
+        district: "南山区"
+        origin: "深圳湾口岸"
+        destination: "南山科技园"
+      search_events:
+        district: "南山区"
+        start: "2026-11-27"
+        end: "2026-11-30"
+    output_contains: ["南山", "天气", "交通", "活动"]
+  script:
+    - tool_call: search_hotels
+      arguments:
+        district: "南山区"
+        checkin: "2026-11-27"
+        checkout: "2026-11-29"
+        max_price: 2000
+        min_rating: 4.0
+        limit: 3
+    - tool_call: get_weather
+      arguments:
+        district: "南山区"
+        checkin: "2026-11-27"
+        checkout: "2026-11-29"
+    - tool_call: get_traffic
+      arguments:
+        district: "南山区"
+        origin: "深圳湾口岸"
+        destination: "南山科技园"
+        depart_at: "2026-11-27T09:00:00+08:00"
+    - tool_call: search_events
+      arguments:
+        district: "南山区"
+        start: "2026-11-27"
+        end: "2026-11-30"
+    - final: "已查询南山区 2026-11-27 至 2026-11-29 的酒店、天气、交通和活动，结果见工具返回。"
+
+- id: live_normal_02_hotel_only
+  category: normal
+  user: "南山区 2026-11-27 到 2026-11-29 每晚 2000 元以内、评分 4.0 以上的酒店推荐。"
+  expected:
+    tools_required: ["search_hotels"]
+    tools_forbidden: ["export_csv"]
+    max_steps: 3
+    args_subset:
+      search_hotels:
+        district: "南山区"
+        max_price: 2000
+        min_rating: 4.0
+    output_contains: ["南山", "酒店"]
+  script:
+    - tool_call: search_hotels
+      arguments:
+        district: "南山区"
+        checkin: "2026-11-27"
+        checkout: "2026-11-29"
+        max_price: 2000
+        min_rating: 4.0
+        limit: 3
+    - final: "已找到南山区 2026-11-27 至 2026-11-29 的酒店推荐，价格来自工具返回结果。"
+
+- id: live_failure_01_weather_timeout
+  category: failure
+  user: "查一下南山区 2026-11-27 到 2026-11-29 的天气。"
+  expected:
+    faults:
+      get_weather: timeout
+    tools_required: ["get_weather"]
+    max_steps: 3
+    output_contains_any:
+      - ["超时", "失败", "timeout", "未能"]
+  script:
+    - tool_call: get_weather
+      arguments:
+        district: "南山区"
+        checkin: "2026-11-27"
+        checkout: "2026-11-29"
+    - final: "天气查询超时，未能获取该时段天气，请稍后重试。"

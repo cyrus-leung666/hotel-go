@@ -137,6 +137,60 @@ def test_serpapi_events_surfaces_api_error():
         source.search("南山区", "2026-12-20", "2026-12-23")
 
 
+def test_serpapi_events_uses_english_city_query():
+    queries: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        queries.append(request.url.params.get("q", ""))
+        return httpx.Response(200, json={"events_results": []})
+
+    source = SerpApiEvents("test-key", transport=httpx.MockTransport(handler))
+    source.search("南山区", "2026-11-27", "2026-11-30", "展览")
+    source.search("南山区", "2026-11-27", "2026-11-30")
+
+    assert queries == ["Shenzhen exhibitions", "Shenzhen events"]
+
+
+def test_serpapi_events_treats_no_results_as_empty():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={
+            "error": "Google hasn't returned any results for this query."
+        })
+
+    source = SerpApiEvents("test-key", transport=httpx.MockTransport(handler))
+    result = source.search("南山区", "2026-11-27", "2026-11-30")
+
+    assert result["count"] == 0
+    assert result["events"] == []
+    assert result["scope"] == "city"
+
+
+def test_serpapi_events_labels_city_scope_and_detected_district():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={
+            "events_results": [
+                {
+                    "title": "深圳湾国际艺术展",
+                    "date": {"start_date": "Nov 27", "when": "Nov 27"},
+                    "address": ["深圳湾艺术中心", "南山区, 深圳"],
+                    "venue": {"name": "深圳湾艺术中心"},
+                },
+                {
+                    "title": "Shenzhen Symphony",
+                    "date": {"start_date": "Nov 27", "when": "Nov 27, 8:00 PM"},
+                    "address": ["Shenzhen Concert Hall", "Shenzhen, China"],
+                    "venue": {"name": "Shenzhen Concert Hall"},
+                },
+            ]
+        })
+
+    source = SerpApiEvents("test-key", transport=httpx.MockTransport(handler))
+    result = source.search("南山区", "2026-11-27", "2026-11-30")
+
+    assert result["scope"] == "city"
+    assert [event["district"] for event in result["events"]] == ["南山区", "深圳市"]
+
+
 def test_serpapi_hotels_parses_filters_and_sorts():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={

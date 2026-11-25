@@ -1,9 +1,9 @@
 # stay-agent 进度快照
 
-- 时间：2026-11-23（CST）
+- 时间：2026-11-25（CST）
 - 分支：`main`
-- HEAD：2026-11-23 进度提交（数据层 + judge 校准；`git log -1` 查看）
-- 测试：`99 passed`
+- HEAD：2026-11-23 进度提交（数据层 + judge 校准；2026-11-25 live 验证待提交）
+- 测试：`103 passed`
 
 ## 已完成
 
@@ -27,7 +27,7 @@
   - 修复 `first_position_rate` 指标 bug（旧实现误把“顺序不一致率”当作“首选位置胜出率”），更新单测。
 - 最终报告：`docs/final-report.md` §5 已填；README 简历 bullet 数字已更新。
 
-## 数据层升级（2026-11-23 进行中）
+## 数据层升级（2026-11-25 完成）
 
 用户拍板：当前 6 家酒店/18 房型/30 天合成价格范围太小，升级为动态、实时、联网数据源。
 
@@ -46,18 +46,25 @@
 - 酒店 live 适配器：`search_hotels`/`find_hotel` 委托 SerpApi Google Hotels；room-level/历史价格暂未实现，返回明确错误。
 - replay 套件：`scenarios/replay/live_replay.yaml` 4 条，demo 快照 4/4 通过，两次运行完全一致；`make eval-replay`。
 - Open-Meteo 真实联网验证：深圳 2026-11-24 起 3 天成功；超出 16 天窗口返回清晰 400。
-- 回归：99 tests passed；synthetic 公开 100%、隐藏 80%（负向对照预期）。
-- 文档：README 数据源章节、`.env.example`、计划文件 `docs/superpowers/plans/2026-11-23-live-data-layer.md`。
+- **live 实测（2026-11-25，用户已配置 SerpApi + 高德 key）**：
+  - `scripts/live_smoke.py` 4/4 通过：天气 2 天、酒店 16 家、事件 3 条、路线 5.95 km / 25.8 min（heavy）。
+  - 事件适配器修复：Google Events 对深圳只认英文城市级查询，改为 `Shenzhen events/exhibitions/concerts`；Google 的“无结果”提示按空结果处理，不再抛异常；`scope=city`，区县从场馆地址检测。
+  - 真实快照 `real-2026-11-25`：4 个 fixture（17 家酒店 ¥243–271/晚、8 场活动、2 天天气、1 条路线），含 manifest；index 重复请求去重。
+  - 近日期 live 套件 `scenarios/live/live_replay.yaml` 3 条：录制 3/3，replay 6/6（2 次重复），两次运行 answer/passed/assertions 完全一致。
+- 回归：**103 tests passed**；synthetic 公开 100%、隐藏 80%（负向对照预期）。
+- 文档：README 数据源章节、`.env.example`、计划文件 `docs/superpowers/plans/2026-11-23-live-data-layer.md`、`docs/final-report.md` §8。
 
-待办（等用户 key）：
+待办：
 
-1. 用户注册 SerpApi + 高德，把 key 填进 `.env`（`STAY_SERPAPI_API_KEY`、`STAY_AMAP_API_KEY`）。
-2. 实测深圳南山/福田酒店与事件覆盖；若覆盖不足，按计划兜底（高德 POI + 本地策展事件快照）。
-3. `--source live --snapshot real-<date> --record` 录制真实快照，再用 replay 跑确定性评测。
-4. 把数据层结果写进 `docs/final-report.md` 新增章节；用户确认后 push GitHub（`cyrus-leung666`，当前尚未 push）。
+1. ~~用户注册 SerpApi + 高德，把 key 填进 `.env`~~（已完成）。
+2. ~~实测深圳酒店与事件覆盖~~（已完成；事件仅城市级）。
+3. ~~录制真实快照并跑 replay 确定性评测~~（已完成）。
+4. 等用户确认成品后 push GitHub（`cyrus-leung666`，当前尚未 push）。
 
 ## 诚实说明
 
 - 隐藏集在 Round 1/2 后也做过语义容错调整，最终 100% 应理解为“迭代后的留出集”，不是 pristine holdout。
 - fake 模式隐藏集仍为 80%（`hidden_02` 编造 999 元、`hidden_10` 无工具调用），证明断言本身有效。
 - Round 2 的 402 是 DeepSeek 余额耗尽；当前余额已恢复（¥9.52 左右），Round 3 无基础设施错误。
+- 事件源只有城市级覆盖：中文/区级查询实测返回 0，录制样本 8 条均无法判定到区；报告不把它写成“附近活动”的精确能力。
+- 真实快照录制用 `--fake`（ScriptedLLM），只验证数据层；真实 LLM 评测仍是 synthetic 的 30+10 场景结果。
