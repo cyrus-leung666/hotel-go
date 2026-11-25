@@ -9,6 +9,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Reject local-only or secret files
+        run: |
+          if git ls-files | grep -qE '^docs/superpowers/'; then
+            echo "docs/superpowers is local-only and must not be committed"
+            exit 1
+          fi
+          if git ls-files | grep -qE '(^|/)\.env$'; then
+            echo ".env must not be committed"
+            exit 1
+          fi
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
