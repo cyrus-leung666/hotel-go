@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hashlib
+import re
 from collections import Counter
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -19,8 +21,36 @@ from ..sources.weather import weather_label
 from .cities import City, get_city
 
 
+def _number(value: Any) -> float | None:
+    """Best-effort numeric coercion for loosely typed provider payloads."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        match = re.search(r"-?\d+(?:\.\d+)?", value.replace(",", ""))
+        if match:
+            return float(match.group())
+    return None
+
+
+def _element(values: Any, index: int) -> Any:
+    if isinstance(values, list) and index < len(values):
+        return values[index]
+    return None
+
+
+def _int_or(value: Any, default: int) -> int:
+    number = _number(value)
+    return int(number) if number is not None else default
+
+
 class CityWeather:
-    """Open-Meteo forecast at city centre (no API key)."""
+    """Open-Meteo forecast at city centre (no API key).
+
+    Open-Meteo end dates are inclusive, so a stay from ``checkin`` to
+    ``checkout`` covers ``checkin`` through ``checkout - 1 day``.
+    """
 
     BASE_URL = "https://api.open-meteo.com/v1/forecast"
 
@@ -44,6 +74,11 @@ class CityWeather:
         )
 
     def _fetch(self, config: City, checkin: str, checkout: str) -> dict[str, Any]:
+        start = date.fromisoformat(checkin)
+        end = date.fromisoformat(checkout)
+        if end <= start:
+            raise SourceError("checkout must be after checkin")
+        end_inclusive = end - timedelta(days=1)
         payload = fetch_json(
             self.BASE_URL,
             params={
@@ -51,26 +86,34 @@ class CityWeather:
                 "longitude": config.center[1],
                 "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum",
                 "timezone": "Asia/Shanghai",
-                "start_date": checkin,
-                "end_date": checkout,
+                "start_date": start.isoformat(),
+                "end_date": end_inclusive.isoformat(),
             },
             transport=self.transport,
             timeout_s=self.timeout_s,
         )
-        daily = payload.get("daily") or {}
-        times = daily.get("time") or []
-        codes = daily.get("weather_code") or []
-        highs = daily.get("temperature_2m_max") or []
-        lows = daily.get("temperature_2m_min") or []
+        daily = payload.get("daily")
+        if not isinstance(daily, dict):
+            raise SourceError("unexpected open-meteo response: daily is not an object")
+        times = daily.get("time")
+        if not isinstance(times, list):
+            raise SourceError("unexpected open-meteo response: time is not a list")
+        codes = daily.get("weather_code")
+        highs = daily.get("temperature_2m_max")
+        lows = daily.get("temperature_2m_min")
+        precips = daily.get("precipitation_sum")
         days: list[dict[str, Any]] = []
         for index, day in enumerate(times):
-            code = int(codes[index]) if index < len(codes) and codes[index] is not None else -1
+            if not isinstance(day, str):
+                continue
+            code = _int_or(_element(codes, index), -1)
             days.append({
                 "date": day,
                 "weather_code": code,
                 "condition": weather_label(code),
-                "temp_max_c": highs[index] if index < len(highs) else None,
-                "temp_min_c": lows[index] if index < len(lows) else None,
+                "temp_max_c": _number(_element(highs, index)),
+                "temp_min_c": _number(_element(lows, index)),
+                "precip_mm": _number(_element(precips, index)),
             })
         if not days:
             raise SourceError("open-meteo returned no daily data")
@@ -120,8 +163,8 @@ class CityTraffic:
         destination_text = destination or f"{city}市中心"
         args = {
             "city": city,
-            "origin": origin_text,
-            "destination": destination_text,
+            "origin_text": origin_text,
+            "destination_text": destination_text,
         }
         key = snapshot_key("amap-city", "route", args)
         return record_or_replay(
@@ -145,12 +188,21 @@ class CityTraffic:
         )
         if str(payload.get("status")) != "1":
             raise SourceError(f"amap error: {payload.get('info')!r}")
-        paths = (payload.get("route") or {}).get("paths") or []
-        if not paths:
+        route = payload.get("route")
+        if not isinstance(route, dict):
+            raise SourceError("unexpected amap response: route is not an object")
+        paths = route.get("paths")
+        if not isinstance(paths, list):
+            raise SourceError("unexpected amap response: paths is not a list")
+        path = next((item for item in paths if isinstance(item, dict)), None)
+        if path is None:
             raise SourceError("amap returned no driving route")
-        path = paths[0]
-        distance_km = round(float(path.get("distance", 0)) / 1000, 2)
-        duration_min = round(float(path.get("duration", 0)) / 60, 1)
+        distance_m = _number(path.get("distance"))
+        duration_s = _number(path.get("duration"))
+        if distance_m is None or duration_s is None:
+            raise SourceError("amap returned an invalid route")
+        distance_km = round(distance_m / 1000, 2)
+        duration_min = round(duration_s / 60, 1)
         return {
             "city": config.name,
             "summary": f"{origin_text}→{destination_text} 约 {duration_min:.0f} 分钟",
@@ -158,7 +210,7 @@ class CityTraffic:
             "destination": destination_text,
             "distance_km": distance_km,
             "duration_min": duration_min,
-            "traffic_lights": int(path.get("traffic_lights", 0) or 0),
+            "traffic_lights": _int_or(path.get("traffic_lights"), 0),
             "source": "amap",
             "fetched_at": utc_now(),
         }
@@ -176,10 +228,17 @@ class CityTraffic:
         )
         if str(payload.get("status")) != "1":
             raise SourceError(f"amap geocode error: {payload.get('info')!r}")
-        geocodes = payload.get("geocodes") or []
-        if not geocodes:
+        geocodes = payload.get("geocodes")
+        if (
+            not isinstance(geocodes, list)
+            or not geocodes
+            or not isinstance(geocodes[0], dict)
+        ):
             raise SourceError(f"amap could not geocode: {text!r}")
-        return str(geocodes[0]["location"])
+        location = geocodes[0].get("location")
+        if not isinstance(location, str) or not location:
+            raise SourceError(f"amap could not geocode: {text!r}")
+        return location
 
 
 class CityEvents:
@@ -194,11 +253,13 @@ class CityEvents:
         store: SnapshotStore | None = None,
         transport: httpx.BaseTransport | None = None,
         timeout_s: float = 20.0,
+        retries: int = 1,
     ) -> None:
         self.api_key = api_key
         self.store = store
         self.transport = transport
         self.timeout_s = timeout_s
+        self.retries = retries
 
     def search(self, city: str, start: str, end: str) -> dict[str, Any]:
         config = get_city(city)
@@ -223,25 +284,58 @@ class CityEvents:
             },
             transport=self.transport,
             timeout_s=self.timeout_s,
+            retries=self.retries,
         )
         error = payload.get("error")
         if error and not _is_no_results(str(error)):
             raise SourceError(f"serpapi google_events error: {error}")
+        results = payload.get("events_results")
+        if results is None:
+            results = []
+        if not isinstance(results, list):
+            raise SourceError(
+                "unexpected serpapi google_events response: events_results is not a list"
+            )
+        window_start = date.fromisoformat(start)
         events: list[dict[str, Any]] = []
-        for item in payload.get("events_results") or []:
-            date_info = item.get("date") or {}
+        seen: set[str] = set()
+        for item in results:
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title") or "").strip()
+            if not title:
+                continue
+            date_info = item.get("date")
+            date_info = date_info if isinstance(date_info, dict) else {}
             start_date = _parse_event_date(
-                str(date_info.get("start_date") or ""), int(start[:4])
+                str(date_info.get("start_date") or ""), window_start
             )
             if not start_date or not (start <= start_date < end):
                 continue
+            venue_info = item.get("venue")
+            venue_info = venue_info if isinstance(venue_info, dict) else {}
+            venue_name = str(venue_info.get("name") or "").strip()
+            if not venue_name:
+                address = item.get("address")
+                if isinstance(address, list) and address:
+                    venue_name = str(address[0])
+                elif isinstance(address, str):
+                    venue_name = address
+            link = str(item.get("link") or "")
+            event_id = "evt-" + hashlib.sha1(
+                f"{title}|{start_date}|{venue_name}|{link}".encode("utf-8")
+            ).hexdigest()[:12]
+            if event_id in seen:
+                continue
+            seen.add(event_id)
             events.append({
-                "id": str(item.get("title") or ""),
-                "title": str(item.get("title") or ""),
+                "id": event_id,
+                "title": title,
                 "start": start_date,
-                "date_text": str(date_info.get("when") or ""),
-                "venue": str((item.get("venue") or {}).get("name") or ""),
-                "link": str(item.get("link") or ""),
+                "date_text": str(date_info.get("when") or "") or start_date,
+                "venue": venue_name,
+                "link": link,
+                "description": str(item.get("description") or ""),
                 "source": "serpapi-google-events",
             })
         return {
@@ -262,7 +356,7 @@ def _is_no_results(message: str) -> bool:
     )
 
 
-def _parse_event_date(text: str, default_year: int) -> str:
+def _parse_event_date(text: str, window_start: date) -> str:
     text = (text or "").strip()
     if not text:
         return ""
@@ -271,7 +365,12 @@ def _parse_event_date(text: str, default_year: int) -> str:
             parsed = datetime.strptime(text, fmt)
         except ValueError:
             continue
-        if "%Y" not in fmt:
-            parsed = parsed.replace(year=default_year)
+        try:
+            if "%Y" not in fmt:
+                parsed = parsed.replace(year=window_start.year)
+                if parsed.date() < window_start:
+                    parsed = parsed.replace(year=window_start.year + 1)
+        except ValueError:
+            continue
         return parsed.date().isoformat()
     return ""
