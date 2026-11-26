@@ -42,6 +42,13 @@ class Settings(BaseSettings):
     qweather_api_key: str = ""
     weather_provider: str = "open_meteo"
 
+    # Product MVP (2026-11-25 design): Bocha web search + product pipeline.
+    bocha_api_key: str = ""
+    bocha_base_url: str = "https://api.bocha.cn"
+    hotel_price_provider: str = "serpapi"
+    product_web_results: int = 6
+    product_max_pages: int = 3
+
     @property
     def database_path(self) -> Path:
         return self.db_path or (self.data_dir / "stay.db")
