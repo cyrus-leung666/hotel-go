@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from typing import Any, Protocol
 
 import httpx
 
@@ -15,6 +16,12 @@ from ..sources.base import (
 from .models import WebResult
 
 
+class WebSearchProvider(Protocol):
+    def search(
+        self, query: str, *, count: int = 5, freshness: str = "noLimit"
+    ) -> list[WebResult]: ...
+
+
 class BochaSearch:
     """博查 Web Search (POST /v1/web-search)."""
 
@@ -26,12 +33,14 @@ class BochaSearch:
         store: SnapshotStore | None = None,
         transport: httpx.BaseTransport | None = None,
         timeout_s: float = 20.0,
+        retries: int = 1,
     ) -> None:
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self.store = store
         self.transport = transport
         self.timeout_s = timeout_s
+        self.retries = retries
 
     def search(
         self,
@@ -47,7 +56,7 @@ class BochaSearch:
         )
         return self._parse(payload, query, count)
 
-    def _fetch(self, query: str, count: int, freshness: str) -> dict:
+    def _fetch(self, query: str, count: int, freshness: str) -> dict[str, Any]:
         if not self.api_key:
             raise SourceError("BOCHA_API_KEY is not configured")
         payload = fetch_json(
@@ -64,19 +73,37 @@ class BochaSearch:
             },
             transport=self.transport,
             timeout_s=self.timeout_s,
+            retries=self.retries,
         )
         code = payload.get("code")
         if str(code) != "200":
             raise SourceError(f"bocha error {code}: {payload.get('msg')}")
         return payload
 
-    def _parse(self, payload: dict, query: str, count: int) -> list[WebResult]:
-        web_pages = (payload.get("data") or {}).get("webPages") or {}
-        values = web_pages.get("value") or []
+    def _parse(self, payload: dict[str, Any], query: str, count: int) -> list[WebResult]:
+        data = payload.get("data")
+        if data is None:
+            return []
+        if not isinstance(data, dict):
+            raise SourceError("unexpected bocha response: data is not an object")
+        web_pages = data.get("webPages")
+        if web_pages is None:
+            return []
+        if not isinstance(web_pages, dict):
+            raise SourceError("unexpected bocha response: webPages is not an object")
+        values = web_pages.get("value")
+        if values is None:
+            return []
+        if not isinstance(values, list):
+            raise SourceError("unexpected bocha response: webPages.value is not a list")
         results: list[WebResult] = []
-        for item in values[:count]:
-            url = str(item.get("url") or "")
-            if not url:
+        for item in values:
+            if len(results) >= count:
+                break
+            if not isinstance(item, dict):
+                continue
+            url = item.get("url")
+            if not isinstance(url, str) or not url:
                 continue
             title = str(item.get("name") or "")
             digest = hashlib.sha1(f"{title}|{url}".encode("utf-8")).hexdigest()[:12]
