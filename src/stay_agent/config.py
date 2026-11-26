@@ -14,7 +14,7 @@ class Settings(BaseSettings):
 
     deepseek_api_key: str = ""
     deepseek_base_url: str = "https://api.deepseek.com"
-    model: str = "deepseek-chat"
+    model: str = "deepseek-flash"
 
     # Safe default: deterministic scripted LLM, no network calls.
     fake_llm: bool = True

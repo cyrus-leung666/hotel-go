@@ -182,7 +182,7 @@ def load_trace_results(
     traces_dir: str | Path,
     scenarios: dict[str, Scenario],
     failure_ids: set[str] | None = None,
-    model: str = "deepseek-chat",
+    model: str = "deepseek-flash",
     before: str | None = None,
 ) -> list[dict[str, Any]]:
     """Rebuild per-scenario results from real trace files.

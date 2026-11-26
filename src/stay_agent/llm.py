@@ -32,7 +32,7 @@ class DeepSeekClient:
         self,
         api_key: str,
         base_url: str = "https://api.deepseek.com",
-        model: str = "deepseek-chat",
+        model: str = "deepseek-flash",
         timeout_s: float = 30.0,
     ) -> None:
         if not api_key:
@@ -49,6 +49,9 @@ class DeepSeekClient:
             "tools": tools,
             "tool_choice": "auto",
             "temperature": 0,
+            # DeepSeek V4 defaults to thinking mode; the agent flow keeps the
+            # old deepseek-chat behaviour: non-thinking, fast tool calling.
+            "thinking": {"type": "disabled"},
         }
         headers = {"Authorization": f"Bearer {self.api_key}"}
         last_error: Exception | None = None
@@ -135,5 +138,11 @@ class ScriptedLLM:
 
 
 def cost_cny(prompt_tokens: int, completion_tokens: int) -> float:
-    """Rough DeepSeek-chat cost estimate in CNY. Update when pricing changes."""
-    return round(prompt_tokens / 1_000_000 * 2.0 + completion_tokens / 1_000_000 * 8.0, 6)
+    """Rough DeepSeek `deepseek-flash` cost estimate in CNY.
+
+    Uses peak-hour prices ($0.30 input cache-miss / $1.20 output per 1M
+    tokens, converted at ~7.2 CNY/USD). Off-peak is half; prompt-cache hits
+    are much cheaper, so this is a conservative upper bound. Update when
+    pricing changes.
+    """
+    return round(prompt_tokens / 1_000_000 * 2.16 + completion_tokens / 1_000_000 * 8.64, 6)
