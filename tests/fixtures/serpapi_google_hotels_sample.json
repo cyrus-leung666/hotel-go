@@ -1,0 +1,86 @@
+{
+  "properties": [
+    {
+      "name": "SSAW Boutique Hotel Shanghai Hongkou",
+      "rate_per_night": {
+        "display_price": "¥306",
+        "extracted_display_price": 306,
+        "lowest": "¥306",
+        "extracted_lowest": 306
+      },
+      "overall_rating": 4.1,
+      "reviews": 119,
+      "gps_coordinates": {
+        "latitude": 31.290322999999997,
+        "longitude": 121.486305
+      },
+      "amenities": [
+        "Breakfast",
+        "Free Wi-Fi",
+        "Free parking",
+        "Air conditioning",
+        "Restaurant",
+        "Full-service laundry",
+        "Accessible",
+        "Business center"
+      ],
+      "property_token": "ChoIw8ahoNjsgpKfARoNL2cvMTFmM3hfdHc1aBAB"
+    },
+    {
+      "name": "上海虹桥绿地铂瑞酒店",
+      "rate_per_night": {
+        "display_price": "¥420",
+        "extracted_display_price": 420,
+        "lowest": "¥420",
+        "extracted_lowest": 420
+      },
+      "overall_rating": 4.3,
+      "reviews": 84,
+      "gps_coordinates": {
+        "latitude": 31.174388999999994,
+        "longitude": 121.28627
+      },
+      "amenities": [
+        "Breakfast",
+        "Free Wi-Fi",
+        "Parking",
+        "Indoor pool",
+        "Air conditioning",
+        "Fitness center",
+        "Spa",
+        "Bar",
+        "Restaurant",
+        "Room service",
+        "Airport shuttle",
+        "Full-service laundry",
+        "Accessible",
+        "Business center",
+        "Kid-friendly"
+      ],
+      "property_token": "ChkI8Zmb1dTHv8N7Gg0vZy8xMWY0d3QxZ200EAE"
+    },
+    {
+      "name": "汉庭上海真华路酒店",
+      "rate_per_night": {
+        "display_price": "¥243",
+        "extracted_display_price": 243,
+        "lowest": "¥243",
+        "extracted_lowest": 243
+      },
+      "overall_rating": 4,
+      "reviews": 1,
+      "gps_coordinates": {
+        "latitude": 31.277727000000002,
+        "longitude": 121.41155499999999
+      },
+      "amenities": [
+        "Breakfast",
+        "Free Wi-Fi",
+        "Parking",
+        "Air conditioning",
+        "Kid-friendly"
+      ],
+      "property_token": "ChkImsmzztb5xOIyGg0vZy8xMWMzMTc2aHZuEAE"
+    }
+  ]
+}

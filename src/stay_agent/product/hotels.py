@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any, Protocol
 
@@ -14,6 +15,11 @@ from ..sources.base import (
     utc_now,
 )
 from .models import HotelOffer
+
+NO_RESULTS_MARKERS = (
+    "hasn't returned any results",
+    "has not returned any results",
+)
 
 
 class HotelPriceProvider(Protocol):
@@ -32,6 +38,14 @@ def _number(value: Any) -> float | None:
     return None
 
 
+def _area(value: Any) -> str:
+    if isinstance(value, (list, tuple)):
+        return "、".join(str(item).strip() for item in value if str(item).strip())
+    if value is None:
+        return ""
+    return str(value)
+
+
 class SerpApiGoogleHotels:
     """City-level Google Hotels search via SerpApi."""
 
@@ -44,11 +58,13 @@ class SerpApiGoogleHotels:
         store: SnapshotStore | None = None,
         transport: httpx.BaseTransport | None = None,
         timeout_s: float = 25.0,
+        retries: int = 1,
     ) -> None:
         self.api_key = api_key
         self.store = store
         self.transport = transport
         self.timeout_s = timeout_s
+        self.retries = retries
 
     def search(
         self,
@@ -70,13 +86,7 @@ class SerpApiGoogleHotels:
         payload = record_or_replay(
             self.store, key, lambda: self._fetch(city, checkin, checkout, adults)
         )
-        offers = [
-            offer
-            for item in payload.get("properties") or []
-            if (offer := self._to_offer(item)) is not None
-        ]
-        offers.sort(key=lambda offer: offer.price_cny)
-        return offers[:limit]
+        return self._parse(payload, limit)
 
     def _fetch(
         self, city: str, checkin: str, checkout: str, adults: int
@@ -98,37 +108,82 @@ class SerpApiGoogleHotels:
             },
             transport=self.transport,
             timeout_s=self.timeout_s,
+            retries=self.retries,
         )
-        if payload.get("error"):
-            raise SourceError(f"serpapi google_hotels error: {payload['error']}")
+        error = payload.get("error")
+        if error:
+            message = str(error).lower()
+            if any(marker in message for marker in NO_RESULTS_MARKERS):
+                return {"properties": []}
+            raise SourceError(f"serpapi google_hotels error: {error}")
         return payload
 
+    def _parse(self, payload: dict[str, Any], limit: int) -> list[HotelOffer]:
+        properties = payload.get("properties")
+        if properties is None:
+            return []
+        if not isinstance(properties, list):
+            raise SourceError(
+                "unexpected serpapi google_hotels response: properties is not a list"
+            )
+        offers = [
+            offer
+            for item in properties
+            if isinstance(item, dict) and (offer := self._to_offer(item)) is not None
+        ]
+        offers.sort(key=lambda offer: offer.price_cny)
+        return offers[:limit]
+
     def _to_offer(self, item: dict[str, Any]) -> HotelOffer | None:
-        rate = item.get("rate_per_night") or {}
+        rate = item.get("rate_per_night")
+        if not isinstance(rate, dict):
+            return None
         price = _number(rate.get("extracted_lowest") or rate.get("lowest"))
         if price is None or price <= 0:
             return None
-        coords = item.get("gps_coordinates") or {}
+
+        name = str(item.get("name") or "")
+        link = str(item.get("link") or "")
+        token = str(item.get("property_token") or "")
+        if token:
+            hotel_id = token
+        elif name or link:
+            digest = hashlib.sha1(f"{name}|{link}".encode("utf-8")).hexdigest()[:12]
+            hotel_id = f"hotel-{digest}"
+        else:
+            return None
+
+        coords = item.get("gps_coordinates")
+        if not isinstance(coords, dict):
+            coords = {}
         lat = _number(coords.get("latitude"))
         lon = _number(coords.get("longitude"))
-        amenities = [str(amenity) for amenity in item.get("amenities") or []]
+
+        raw_amenities = item.get("amenities")
+        amenities = (
+            [str(amenity) for amenity in raw_amenities]
+            if isinstance(raw_amenities, list)
+            else []
+        )
         breakfast = None
         if amenities:
             breakfast = any(
                 "早餐" in amenity or "breakfast" in amenity.lower()
                 for amenity in amenities
             )
-        rating = _number(item.get("overall_rating")) or 0.0
+
+        rating = max(0.0, min(_number(item.get("overall_rating")) or 0.0, 5.0))
+        review_count = max(0, int(_number(item.get("reviews")) or 0))
         return HotelOffer(
-            hotel_id=str(item.get("property_token") or item.get("name") or ""),
-            name=str(item.get("name") or "未命名酒店"),
-            area=str(item.get("neighborhood") or ""),
-            rating=min(rating, 5.0),
-            review_count=int(_number(item.get("reviews")) or 0),
+            hotel_id=hotel_id,
+            name=name or "未命名酒店",
+            area=_area(item.get("neighborhood")),
+            rating=rating,
+            review_count=review_count,
             price_cny=round(price, 2),
             fetched_at=utc_now(),
             source="serpapi-google-hotels",
-            link=str(item.get("link") or ""),
+            link=link,
             address=str(item.get("address") or ""),
             lat=lat,
             lon=lon,
