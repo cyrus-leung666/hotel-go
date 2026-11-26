@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     qweather_api_key: str = ""
     weather_provider: str = "open_meteo"
 
-    # Product MVP (2026-11-25 design): Bocha web search + product pipeline.
+    # Product MVP: Bocha web search + research pipeline settings.
     bocha_api_key: str = ""
     bocha_base_url: str = "https://api.bocha.cn"
     hotel_price_provider: str = "serpapi"
