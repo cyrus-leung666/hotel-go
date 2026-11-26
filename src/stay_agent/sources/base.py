@@ -160,14 +160,15 @@ def fetch_json(
     *,
     params: dict[str, Any] | None = None,
     headers: dict[str, str] | None = None,
+    json_body: dict[str, Any] | None = None,
     timeout_s: float = 20.0,
     retries: int = 2,
     transport: httpx.BaseTransport | None = None,
 ) -> dict[str, Any]:
-    """GET JSON with bounded retries for 429/5xx/timeouts.
+    """GET (or POST JSON when ``json_body`` is given) with bounded retries.
 
-    Non-retryable 4xx responses fail immediately. ``transport`` is injectable
-    for tests so no network call is needed.
+    Retries 429/5xx/timeouts; other 4xx responses fail immediately.
+    ``transport`` is injectable for tests so no network call is needed.
     """
     last_error: Exception | None = None
     for attempt in range(retries + 1):
@@ -176,7 +177,12 @@ def fetch_json(
             if transport is not None:
                 client_kwargs["transport"] = transport
             with httpx.Client(**client_kwargs) as client:
-                response = client.get(url, params=params, headers=headers)
+                if json_body is not None:
+                    response = client.post(
+                        url, params=params, headers=headers, json=json_body
+                    )
+                else:
+                    response = client.get(url, params=params, headers=headers)
             if response.status_code == 429:
                 raise SourceError("rate limited (429)")
             if response.status_code >= 500:
