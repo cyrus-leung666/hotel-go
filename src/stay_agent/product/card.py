@@ -21,7 +21,9 @@ class NoCandidatesError(ValueError):
     """The decision card cannot be built without usable ranked candidates."""
 
 
-def _context_blocks(context: dict[str, dict | None] | None) -> ContextBlocks:
+def _context_blocks(
+    context: dict[str, dict[str, Any] | None] | None,
+) -> ContextBlocks:
     blocks: ContextBlocks = {}
     for key, block in (context or {}).items():
         if not isinstance(block, dict):
@@ -29,6 +31,21 @@ def _context_blocks(context: dict[str, dict | None] | None) -> ContextBlocks:
         if not block.get("summary"):
             continue
         blocks[key] = block
+    return blocks
+
+
+def build_context_block(
+    context: dict[str, dict[str, Any] | None] | None,
+) -> dict[str, dict[str, Any]]:
+    """Normalize context blocks for rendering: summary plus source metadata."""
+    blocks: dict[str, dict[str, Any]] = {}
+    for key, block in _context_blocks(context).items():
+        blocks[key] = {
+            "summary": str(block["summary"]),
+            "source_id": f"src_{key}",
+            "source": str(block.get("source") or ""),
+            "fetched_at": str(block.get("fetched_at") or ""),
+        }
     return blocks
 
 
@@ -49,7 +66,7 @@ def _hotel_source(offers: list[HotelOffer]) -> dict[str, Any]:
 def build_source_list(
     offers: list[HotelOffer],
     web_results: list[WebResult],
-    context: dict[str, dict | None] | None,
+    context: dict[str, dict[str, Any] | None] | None,
 ) -> list[dict]:
     sources: list[dict] = [_hotel_source(offers)]
     for page in web_results:
@@ -175,7 +192,7 @@ def _why_not(
 def template_card(
     brief: TripBrief,
     ranked: list[ScoredOffer],
-    context: dict[str, dict | None] | None,
+    context: dict[str, dict[str, Any] | None] | None,
     web_results: list[WebResult],
     *,
     model: str,
@@ -223,15 +240,7 @@ def template_card(
             f"位置优先选{location_pick.offer.name}"
         )
         location_pick_id = location_pick.offer.hotel_id
-    context_block = {
-        key: {
-            "summary": block["summary"],
-            "source_id": f"src_{key}",
-            "source": block.get("source", ""),
-            "fetched_at": block.get("fetched_at", ""),
-        }
-        for key, block in _context_blocks(context).items()
-    }
+    context_block = build_context_block(context)
     return DecisionCard(
         card_id=card_id,
         share_id=share_id,
