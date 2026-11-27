@@ -2,8 +2,8 @@
 
 - 时间：2026-11-28（CST）
 - 分支：`feat/stay-product-mvp`
-- HEAD：`a6ed6ed`（产品 MVP 第 1 周 Task 0–11 + 网页快照 + 真实 LLM 冒烟 + 正文候选回退）
-- 测试：`286 passed`
+- HEAD：`6ec2391`（产品 MVP 第 1 周 Task 0–11 + 网页快照 + 真实 LLM 冒烟 + 正文候选回退/凑满即 ready）
+- 测试：`287 passed`
 
 ## 已完成
 
