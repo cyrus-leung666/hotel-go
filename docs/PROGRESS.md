@@ -68,3 +68,14 @@
 - Round 2 的 402 是 DeepSeek 余额耗尽；当前余额已恢复（¥9.52 左右），Round 3 无基础设施错误。
 - 事件源只有城市级覆盖：中文/区级查询实测返回 0，录制样本 8 条均无法判定到区；报告不把它写成“附近活动”的精确能力。
 - 真实快照录制用 `--fake`（ScriptedLLM），只验证数据层；真实 LLM 评测仍是 synthetic 的 30+10 场景结果。
+
+## 2026-11-27 产品 MVP 第 1 周
+
+- LLM 迁移 `deepseek-chat` → `deepseek-flash`（thinking 关闭，已实测）。
+- 新增 `product/`：三城简报、SerpApi 酒店、博查搜索、正文抽取（SSRF 防护）、城市级天气/交通/活动、确定性排序、LLM 综合与校验、流水线、CLI `research`。
+- 流水线：分步超时 + 整体 120s（为 LLM 预留 60s）、失败事件含 step/reason/retryable/next_action、LLM 失败→partial/模板卡（`model=template:<model>`）、成本快照。
+- 快照 `product-2026-11-27` 回放三城（上海/广州/深圳）通过：12 个 fixture（3 城 × 酒店/天气/交通/活动），manifest 记录实际成功 provider；全量 **278 tests passed**。
+- 三城 live 冒烟均 `ready`：每城 3 家酒店、价格为 provider 实时值、来源含 hotel/weather/traffic/events。
+- 约束：简报日期为 2026-12-05~07（Open-Meteo 预报只有约 15 天窗口，原 2027-01 日期无法录制天气）；未配置 `STAY_BOCHA_API_KEY`，快照与 live 冒烟均不含网页研究，replay 按 manifest 自动跳过博查。
+- 已知后续项：provider 超时是名义预算（硬上限由流水线步骤超时兜底）；`on_event` 必须非阻塞（API/SSE 层应入队）；page 的 DNS 解析与 trafilatura 解析不在 httpx timeout 内。
+- 未做（下一计划）：FastAPI `/api/trips/*` + SSE、Next.js 前端、缓存/配额、联盟跳转、部署。

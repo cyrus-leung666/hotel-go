@@ -1,0 +1,10 @@
+{
+  "city": "上海",
+  "checkin": "2026-12-05",
+  "checkout": "2026-12-07",
+  "budget_per_night": 800,
+  "party": "带老人",
+  "preferences": ["安静", "含早", "近地铁"],
+  "origin": "虹桥机场",
+  "notes": "想去外滩和武康路"
+}

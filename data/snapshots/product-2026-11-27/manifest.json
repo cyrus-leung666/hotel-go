@@ -1,0 +1,13 @@
+{
+  "snapshot_id": "product-2026-11-27",
+  "created_at": "2026-11-27T14:42:20+00:00",
+  "as_of": "2026-11-27T14:42:20+00:00",
+  "providers": [
+    "serpapi-hotels",
+    "open-meteo-weather",
+    "amap-traffic",
+    "serpapi-events"
+  ],
+  "schema_version": 1,
+  "entries": 12
+}

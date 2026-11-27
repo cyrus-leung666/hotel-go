@@ -1,0 +1,9 @@
+{
+  "city": "广州",
+  "checkin": "2026-12-05",
+  "checkout": "2026-12-07",
+  "budget_per_night": 650,
+  "party": "情侣",
+  "preferences": ["近地铁", "高评分"],
+  "notes": "想逛北京路"
+}

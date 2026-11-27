@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from ..config import Settings
 from ..llm import DeepSeekClient
 from ..sources.base import SnapshotStore
@@ -28,13 +30,31 @@ PROVIDER_TIMEOUTS = {
 def build_snapshot_store(settings: Settings) -> SnapshotStore | None:
     if settings.data_source == "replay":
         if not settings.snapshot_id:
-            raise ValueError("replay mode requires STAY_SNAPSHOT_ID")
+            raise ValueError("replay mode requires --snapshot (STAY_SNAPSHOT_ID)")
         return SnapshotStore(settings.snapshot_dir, settings.snapshot_id, record=False)
     if settings.data_source == "live" and settings.record_snapshot:
         if not settings.snapshot_id:
-            raise ValueError("record mode requires STAY_SNAPSHOT_ID")
+            raise ValueError("record mode requires --snapshot (STAY_SNAPSHOT_ID)")
         return SnapshotStore(settings.snapshot_dir, settings.snapshot_id, record=True)
     return None
+
+
+def _snapshot_has_provider(store: SnapshotStore, provider: str) -> bool:
+    """Use the manifest to replay only providers that were recorded.
+
+    Older snapshots without a manifest are attempted as-is.
+    """
+    path = store.dir / "manifest.json"
+    if not path.exists():
+        return True
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return True
+    providers = payload.get("providers")
+    if not isinstance(providers, list):
+        return True
+    return provider in providers
 
 
 class ResearchService:
@@ -45,6 +65,7 @@ class ResearchService:
         store = build_snapshot_store(settings)
         self.store = store
         can_replay = store is not None and not store.record
+        can_replay_web = can_replay and _snapshot_has_provider(store, "bocha-web")
         self.hotels = SerpApiGoogleHotels(
             settings.serpapi_api_key,
             store=store,
@@ -72,6 +93,10 @@ class ResearchService:
             timeout_s=PROVIDER_TIMEOUTS["events"],
             retries=1,
         )
+        if settings.data_source == "replay":
+            use_web = can_replay_web
+        else:
+            use_web = bool(settings.bocha_api_key)
         self.websearch = (
             BochaSearch(
                 settings.bocha_api_key,
@@ -80,7 +105,7 @@ class ResearchService:
                 timeout_s=PROVIDER_TIMEOUTS["web"],
                 retries=1,
             )
-            if settings.bocha_api_key or can_replay
+            if use_web
             else None
         )
         self.pagefetch = (

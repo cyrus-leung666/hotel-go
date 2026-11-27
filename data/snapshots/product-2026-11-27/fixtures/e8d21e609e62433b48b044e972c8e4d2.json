@@ -1,0 +1,24 @@
+{
+  "city": "深圳",
+  "summary": "小毛毛雨，22–30°C",
+  "days": [
+    {
+      "date": "2026-12-05",
+      "weather_code": 51,
+      "condition": "小毛毛雨",
+      "temp_max_c": 28.1,
+      "temp_min_c": 22.4,
+      "precip_mm": 1.2
+    },
+    {
+      "date": "2026-12-06",
+      "weather_code": 45,
+      "condition": "雾",
+      "temp_max_c": 29.9,
+      "temp_min_c": 23.6,
+      "precip_mm": 0.0
+    }
+  ],
+  "source": "open-meteo",
+  "fetched_at": "2026-11-27T14:42:19+00:00"
+}

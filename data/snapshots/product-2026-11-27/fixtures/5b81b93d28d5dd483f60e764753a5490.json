@@ -1,0 +1,19 @@
+{
+  "city": "广州",
+  "summary": "同期有 1 场活动",
+  "count": 1,
+  "events": [
+    {
+      "id": "evt-d4768c31f6e8",
+      "title": "Jay Chou",
+      "start": "2026-12-06",
+      "date_text": "Dec 6, 7:00 PM",
+      "venue": "Tianhe Stadium",
+      "link": "",
+      "description": "",
+      "source": "serpapi-google-events"
+    }
+  ],
+  "source": "serpapi-google-events",
+  "fetched_at": "2026-11-27T14:42:14+00:00"
+}

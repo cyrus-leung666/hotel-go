@@ -8,7 +8,11 @@ import stay_agent.cli as cli_module
 from stay_agent.cli import app
 from stay_agent.config import Settings
 from stay_agent.product.pipeline import STEP_TIMEOUTS, ResearchOutcome, StepResult
-from stay_agent.product.service import PROVIDER_TIMEOUTS, build_snapshot_store
+from stay_agent.product.service import (
+    PROVIDER_TIMEOUTS,
+    _snapshot_has_provider,
+    build_snapshot_store,
+)
 
 TODAY = date.today()
 
@@ -220,6 +224,25 @@ def test_build_snapshot_store_modes(tmp_path):
         build_snapshot_store(Settings(data_source="live", record_snapshot=False))
         is None
     )
+
+
+def test_snapshot_provider_gate_uses_manifest(tmp_path):
+    snapshot = tmp_path / "snap"
+    snapshot.mkdir()
+    (snapshot / "manifest.json").write_text(
+        json.dumps({"providers": ["serpapi-hotels"]}), encoding="utf-8"
+    )
+    store = build_snapshot_store(
+        Settings(
+            data_source="live",
+            record_snapshot=True,
+            snapshot_id="snap",
+            snapshot_dir=tmp_path,
+        )
+    )
+    assert store is not None
+    assert _snapshot_has_provider(store, "serpapi-hotels") is True
+    assert _snapshot_has_provider(store, "bocha-web") is False
 
 
 def test_provider_nominal_budgets_fit_step_budgets():

@@ -1,0 +1,29 @@
+{
+  "city": "深圳",
+  "summary": "同期有 2 场活动",
+  "count": 2,
+  "events": [
+    {
+      "id": "evt-69bbc629e36c",
+      "title": "Fan Yingyi - Classic Chinese Style Songs: Pipa Concert",
+      "start": "2026-12-05",
+      "date_text": "Dec 5, 4:00 PM",
+      "venue": "Huaxia Art Centre",
+      "link": "",
+      "description": "",
+      "source": "serpapi-google-events"
+    },
+    {
+      "id": "evt-61d8d5ee358d",
+      "title": "Leon Lai",
+      "start": "2026-12-05",
+      "date_text": "Dec 5, 7:30 PM",
+      "venue": "Shenzhen Universiade Sports Centre",
+      "link": "",
+      "description": "",
+      "source": "serpapi-google-events"
+    }
+  ],
+  "source": "serpapi-google-events",
+  "fetched_at": "2026-11-27T14:42:20+00:00"
+}

@@ -1,0 +1,9 @@
+{
+  "city": "深圳",
+  "checkin": "2026-12-05",
+  "checkout": "2026-12-07",
+  "budget_per_night": 700,
+  "party": "朋友",
+  "preferences": ["位置优先", "可取消"],
+  "notes": "去南山和海岸城"
+}

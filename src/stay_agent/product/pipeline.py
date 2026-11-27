@@ -230,7 +230,8 @@ def _call(
             retryable=retryable,
             next_action=_next_action(retryable),
         )
-        logger.warning("step %s failed: %s", step, exc, exc_info=exc)
+        logger.warning("step %s failed: %s", step, exc)
+        logger.debug("step %s traceback", step, exc_info=exc)
     elif "value" not in box:
         value = None
         result = StepResult(
