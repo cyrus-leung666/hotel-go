@@ -26,7 +26,7 @@ from .gate import write_gate_markdown
 from .judge import LLMJudge, PairwiseJudge
 from .llm import DeepSeekClient, ScriptedLLM
 from .product.models import TripBrief
-from .product.service import ResearchService
+from .product.service import ResearchService, snapshot_as_of
 from .report import load_report, write_markdown
 from .runner import run_suite
 from .scenarios import load_suite
@@ -359,8 +359,13 @@ def research(
         raise typer.BadParameter(f"cannot read brief {brief!r}: {exc}") from exc
     except json.JSONDecodeError as exc:
         raise typer.BadParameter(f"invalid brief JSON: {exc}") from exc
+    validation_context = None
+    if source == "replay":
+        pinned = snapshot_as_of(settings)
+        if pinned is not None:
+            validation_context = {"today": pinned}
     try:
-        trip = TripBrief.model_validate(payload)
+        trip = TripBrief.model_validate(payload, context=validation_context)
     except Exception as exc:  # noqa: BLE001 - surface as CLI error
         raise typer.BadParameter(str(exc)) from exc
 
@@ -371,6 +376,8 @@ def research(
 
     data = {
         "status": outcome.status,
+        "source": source,
+        "snapshot": snapshot,
         "card": (
             outcome.card.model_dump(mode="json")
             if outcome.card is not None

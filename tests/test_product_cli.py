@@ -13,6 +13,7 @@ from stay_agent.product.service import (
     _snapshot_has_provider,
     build_snapshot_store,
 )
+from stay_agent.sources.base import SnapshotStore
 
 TODAY = date.today()
 
@@ -243,6 +244,91 @@ def test_snapshot_provider_gate_uses_manifest(tmp_path):
     assert store is not None
     assert _snapshot_has_provider(store, "serpapi-hotels") is True
     assert _snapshot_has_provider(store, "bocha-web") is False
+
+
+@pytest.mark.parametrize(
+    "payload",
+    ["[]", "null", '{"providers": "not-a-list"}', "not json"],
+)
+def test_snapshot_provider_gate_tolerates_bad_manifest(tmp_path, payload):
+    snapshot = tmp_path / "snap"
+    snapshot.mkdir()
+    (snapshot / "manifest.json").write_text(payload, encoding="utf-8")
+    store = build_snapshot_store(
+        Settings(
+            data_source="live",
+            record_snapshot=True,
+            snapshot_id="snap",
+            snapshot_dir=tmp_path,
+        )
+    )
+    assert store is not None
+    assert _snapshot_has_provider(store, "bocha-web") is True
+
+
+def test_snapshot_store_record_dedupes_index(tmp_path):
+    store = SnapshotStore(tmp_path, "snap", record=True)
+    store.put("same-key", {"value": 1})
+    store.put("same-key", {"value": 2})
+    rows = (tmp_path / "snap" / "index.jsonl").read_text(encoding="utf-8")
+    assert len([line for line in rows.splitlines() if line.strip()]) == 1
+    assert store.entries == 1
+
+
+def test_research_replay_pins_snapshot_date(tmp_path, monkeypatch):
+    snapshot = tmp_path / "snap"
+    snapshot.mkdir()
+    (snapshot / "index.jsonl").write_text("", encoding="utf-8")
+    (snapshot / "manifest.json").write_text(
+        json.dumps({
+            "as_of": "2019-12-31T00:00:00+00:00",
+            "providers": ["serpapi-hotels"],
+        }),
+        encoding="utf-8",
+    )
+    brief = tmp_path / "brief.json"
+    brief.write_text(
+        json.dumps({
+            "city": "上海",
+            "checkin": "2020-01-10",
+            "checkout": "2020-01-12",
+            "budget_per_night": 800,
+        }, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    class StubSettings:
+        deepseek_api_key = ""
+        snapshot_dir = tmp_path
+
+    monkeypatch.setattr(cli_module, "Settings", StubSettings)
+    _patch_service(
+        monkeypatch,
+        ResearchOutcome(
+            status="ready",
+            card=FakeCard(),
+            steps=[StepResult(step="hotels", status="ok")],
+        ),
+    )
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "research",
+            "--brief",
+            str(brief),
+            "--source",
+            "replay",
+            "--snapshot",
+            "snap",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.output)
+    assert data["status"] == "ready"
+    assert data["source"] == "replay"
+    assert data["snapshot"] == "snap"
 
 
 def test_provider_nominal_budgets_fit_step_budgets():

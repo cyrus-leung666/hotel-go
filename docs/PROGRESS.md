@@ -1,9 +1,9 @@
 # stay-agent 进度快照
 
-- 时间：2026-11-25（CST）
-- 分支：`main`
-- HEAD：2026-11-23 进度提交（数据层 + judge 校准；2026-11-25 live 验证待提交）
-- 测试：`103 passed`
+- 时间：2026-11-27（CST）
+- 分支：`feat/stay-product-mvp`
+- HEAD：`6db83d2`（产品 MVP 第 1 周 Task 0–11）
+- 测试：`278 passed`
 
 ## 已完成
 
@@ -74,7 +74,8 @@
 - LLM 迁移 `deepseek-chat` → `deepseek-flash`（thinking 关闭，已实测）。
 - 新增 `product/`：三城简报、SerpApi 酒店、博查搜索、正文抽取（SSRF 防护）、城市级天气/交通/活动、确定性排序、LLM 综合与校验、流水线、CLI `research`。
 - 流水线：分步超时 + 整体 120s（为 LLM 预留 60s）、失败事件含 step/reason/retryable/next_action、LLM 失败→partial/模板卡（`model=template:<model>`）、成本快照。
-- 快照 `product-2026-11-27` 回放三城（上海/广州/深圳）通过：12 个 fixture（3 城 × 酒店/天气/交通/活动），manifest 记录实际成功 provider；全量 **278 tests passed**。
+- 快照 `product-2026-11-27` 回放三城（上海/广州/深圳）通过：12 个 fixture（3 城 × 酒店/天气/交通/活动），manifest 的 providers/entries 与 index 一致；录制脚本要求三城全 `ready`，默认拒绝覆盖已有快照（`--force` 重建、`--web` 才录博查）。全量 **278 tests passed**。
+- 集成测试直接加载 `briefs/*.json` 并按快照 `as_of` pin today；断言每城 3 家酒店、四类来源齐全、价格来源为 `serpapi-google-hotels`。
 - 三城 live 冒烟均 `ready`：每城 3 家酒店、价格为 provider 实时值、来源含 hotel/weather/traffic/events。
 - 约束：简报日期为 2026-12-05~07（Open-Meteo 预报只有约 15 天窗口，原 2027-01 日期无法录制天气）；未配置 `STAY_BOCHA_API_KEY`，快照与 live 冒烟均不含网页研究，replay 按 manifest 自动跳过博查。
 - 已知后续项：provider 超时是名义预算（硬上限由流水线步骤超时兜底）；`on_event` 必须非阻塞（API/SSE 层应入队）；page 的 DNS 解析与 trafilatura 解析不在 httpx timeout 内。

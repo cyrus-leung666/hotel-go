@@ -51,14 +51,20 @@ class SnapshotStore:
         self.snapshot_id = snapshot_id
         self.record = record
         self._index: dict[str, str] = {}
-        if snapshot_id and not record:
-            self._load_index()
+        if snapshot_id:
+            index_path = self.dir / "index.jsonl"
+            if not record or index_path.exists():
+                self._load_index()
 
     @property
     def dir(self) -> Path:
         if not self.snapshot_id:
             raise SourceError("snapshot_id is required for record/replay")
         return self.root / self.snapshot_id
+
+    @property
+    def entries(self) -> int:
+        return len(self._index)
 
     def _load_index(self) -> None:
         path = self.dir / "index.jsonl"

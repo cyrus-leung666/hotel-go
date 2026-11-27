@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 
 from ..config import Settings
 from ..llm import DeepSeekClient
@@ -51,10 +52,34 @@ def _snapshot_has_provider(store: SnapshotStore, provider: str) -> bool:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return True
+    if not isinstance(payload, dict):
+        return True
     providers = payload.get("providers")
     if not isinstance(providers, list):
         return True
     return provider in providers
+
+
+def snapshot_as_of(settings: Settings) -> date | None:
+    """Recording date pinned for replay-time trip validation."""
+    if not settings.snapshot_id:
+        return None
+    path = settings.snapshot_dir / settings.snapshot_id / "manifest.json"
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    raw = payload.get("as_of") or payload.get("created_at")
+    if not isinstance(raw, str):
+        return None
+    try:
+        return date.fromisoformat(raw[:10])
+    except ValueError:
+        return None
 
 
 class ResearchService:
@@ -65,17 +90,33 @@ class ResearchService:
         store = build_snapshot_store(settings)
         self.store = store
         can_replay = store is not None and not store.record
-        can_replay_web = can_replay and _snapshot_has_provider(store, "bocha-web")
+        replay = settings.data_source == "replay" and can_replay
+        if replay and not _snapshot_has_provider(store, "serpapi-hotels"):
+            raise ValueError("snapshot has no hotel fixtures (serpapi-hotels)")
         self.hotels = SerpApiGoogleHotels(
             settings.serpapi_api_key,
             store=store,
             timeout_s=PROVIDER_TIMEOUTS["hotels"],
             retries=1,
         )
-        self.weather = CityWeather(
-            store=store,
-            timeout_s=PROVIDER_TIMEOUTS["weather"],
-            retries=1,
+        weather_on = (
+            _snapshot_has_provider(store, "open-meteo-weather")
+            if replay
+            else True
+        )
+        self.weather = (
+            CityWeather(
+                store=store,
+                timeout_s=PROVIDER_TIMEOUTS["weather"],
+                retries=1,
+            )
+            if weather_on
+            else None
+        )
+        traffic_on = (
+            _snapshot_has_provider(store, "amap-traffic")
+            if replay
+            else bool(settings.amap_api_key)
         )
         self.traffic = (
             CityTraffic(
@@ -84,19 +125,29 @@ class ResearchService:
                 timeout_s=PROVIDER_TIMEOUTS["traffic"],
                 retries=1,
             )
-            if settings.amap_api_key or can_replay
+            if traffic_on
             else None
         )
-        self.events = CityEvents(
-            settings.serpapi_api_key,
-            store=store,
-            timeout_s=PROVIDER_TIMEOUTS["events"],
-            retries=1,
+        events_on = (
+            _snapshot_has_provider(store, "serpapi-events")
+            if replay
+            else bool(settings.serpapi_api_key)
         )
-        if settings.data_source == "replay":
-            use_web = can_replay_web
-        else:
-            use_web = bool(settings.bocha_api_key)
+        self.events = (
+            CityEvents(
+                settings.serpapi_api_key,
+                store=store,
+                timeout_s=PROVIDER_TIMEOUTS["events"],
+                retries=1,
+            )
+            if events_on
+            else None
+        )
+        use_web = (
+            _snapshot_has_provider(store, "bocha-web")
+            if replay
+            else bool(settings.bocha_api_key)
+        )
         self.websearch = (
             BochaSearch(
                 settings.bocha_api_key,

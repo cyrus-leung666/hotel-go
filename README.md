@@ -277,6 +277,7 @@ stay-agent/
 
 - 价格只来自 provider，LLM 不输出价格字段。
 - LLM 输出的 hotel_id/evidence_ids 会校验，失败重试一次后回退模板卡（`model` 标记为 `template:<model>`）；`partial` 表示可选步骤失败或被截止时间跳过。
-- CLI 统一输出 `{status, card, steps, error, next_action}`；`failed` 退出码为 1，`partial` 仍返回卡与失败/跳过步骤。
-- 博查未配置时自动跳过网页研究（不生成网页来源）；交通未配置高德 key 时同样跳过。
+- CLI 统一输出 `{status, source, snapshot, card, steps, error, next_action}`；`failed` 退出码为 1，`partial` 仍返回卡与失败/跳过步骤。
+- 博查未配置时自动跳过网页研究（不生成网页来源）；live 下交通未配置高德 key 时同样跳过，replay 只回放录制时存在的 provider。
 - provider 超时是名义预算（timeout × 重试 + 退避），流水线用硬步骤超时兜底；整体 job 上限 120s，并为 LLM 综合预留 60s。
+- replay 的日期校验以快照 manifest 的 `as_of` 为今天，因此历史简报可直接回放。

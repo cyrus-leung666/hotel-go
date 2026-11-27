@@ -1,7 +1,7 @@
+import json
 from datetime import date
 from pathlib import Path
-
-import pytest
+from urllib.parse import quote
 
 from stay_agent.config import Settings
 from stay_agent.product.models import TripBrief
@@ -9,51 +9,46 @@ from stay_agent.product.service import ResearchService
 
 SNAPSHOT_ID = "product-2026-11-27"
 SNAPSHOT_DIR = Path(__file__).resolve().parents[1] / "data" / "snapshots"
+RECORDED_TODAY = date(2026, 11, 27)
 
-BRIEFS = {
-    "上海": {
-        "party": "带老人",
-        "preferences": ["安静", "含早", "近地铁"],
-        "origin": "虹桥机场",
-        "budget_per_night": 800,
-    },
-    "广州": {
-        "party": "情侣",
-        "preferences": ["近地铁", "高评分"],
-        "origin": None,
-        "budget_per_night": 650,
-    },
-    "深圳": {
-        "party": "朋友",
-        "preferences": ["位置优先", "可取消"],
-        "origin": None,
-        "budget_per_night": 700,
-    },
+BRIEF_PATHS = {
+    "上海": Path(__file__).resolve().parents[1] / "briefs" / "shanghai.json",
+    "广州": Path(__file__).resolve().parents[1] / "briefs" / "guangzhou.json",
+    "深圳": Path(__file__).resolve().parents[1] / "briefs" / "shenzhen.json",
 }
 
 
 def _brief(city: str) -> TripBrief:
-    # 快照键包含确切日期，回放必须用录制时的日期；model_construct 跳过
-    # “日期必须晚于今天”的校验（录制日期在 2026-12）。
-    payload = BRIEFS[city]
-    return TripBrief.model_construct(
-        city=city,
-        checkin=date(2026, 12, 5),
-        checkout=date(2026, 12, 7),
-        budget_per_night=payload["budget_per_night"],
-        party=payload["party"],
-        preferences=payload["preferences"],
-        origin=payload["origin"],
-        notes="",
-    )
+    # 快照键包含确切日期，回放必须用录制时的日期；pin 录制当天的 today，
+    # 既保留 TripBrief 的全部校验，又不会因演示日期过期而失败。
+    payload = json.loads(BRIEF_PATHS[city].read_text(encoding="utf-8"))
+    return TripBrief.model_validate(payload, context={"today": RECORDED_TODAY})
 
 
-@pytest.mark.skipif(
-    not (SNAPSHOT_DIR / SNAPSHOT_ID).exists(),
-    reason="product snapshot not recorded",
-)
+def test_snapshot_manifest_and_index_are_consistent():
+    root = SNAPSHOT_DIR / SNAPSHOT_ID
+    assert root.exists()
+    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    rows = [
+        json.loads(line)
+        for line in (root / "index.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    keys = [row["key"] for row in rows]
+    assert len(keys) == len(set(keys))
+    assert manifest["entries"] == len(keys) == 12
+    assert set(manifest["providers"]) == {
+        "serpapi-hotels",
+        "open-meteo-weather",
+        "amap-traffic",
+        "serpapi-events",
+    }
+    for row in rows:
+        assert (root / row["file"]).exists()
+
+
 def test_replay_three_cities():
-    for city in BRIEFS:
+    for city in BRIEF_PATHS:
         settings = Settings()
         settings.fake_llm = True
         settings.data_source = "replay"
@@ -64,13 +59,18 @@ def test_replay_three_cities():
 
         assert outcome.status == "ready", (city, outcome.steps)
         assert outcome.card is not None
-        assert 1 <= len(outcome.card.hotels) <= 3
-        assert outcome.card.disclaimer
-        assert any(source["id"] == "src_hotel" for source in outcome.card.sources)
-        for hotel in outcome.card.hotels:
+        card = outcome.card
+        assert len(card.hotels) == 3
+        assert card.disclaimer
+        source_ids = {source["id"] for source in card.sources}
+        assert {
+            "src_hotel",
+            "src_weather",
+            "src_traffic",
+            "src_events",
+        } <= source_ids
+        for hotel in card.hotels:
             assert hotel.price_cny is not None and hotel.price_cny > 0
-            assert hotel.price_source
-            assert (
-                hotel.booking_url
-                == f"/go/{outcome.card.card_id}/{hotel.hotel_id}"
-            )
+            assert hotel.price_source == "serpapi-google-hotels"
+            expected = f"/go/{card.card_id}/{quote(hotel.hotel_id, safe='')}"
+            assert hotel.booking_url == expected
