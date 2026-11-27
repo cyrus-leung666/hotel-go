@@ -140,8 +140,12 @@ class TokenLLM:
 
 
 class SlowTokenLLM(TokenLLM):
+    def __init__(self, contents):
+        super().__init__(contents)
+        self.gate = threading.Event()
+
     def chat(self, messages, tools):
-        threading.Event().wait(0.3)
+        self.gate.wait(5.0)
         return super().chat(messages, tools)
 
 
@@ -381,11 +385,14 @@ def test_failed_synthesis_preserves_attempt_cost():
 def test_synthesis_timeout_does_not_record_unknown_cost(monkeypatch):
     monkeypatch.setitem(pipeline_module.STEP_TIMEOUTS, "synthesize", 0.05)
     llm = SlowTokenLLM([json.dumps(_valid_draft())] * 2)
-    outcome = run_research(
-        _brief(),
-        hotels=FakeHotels([_offer("h-a", 688), _offer("h-b", 900)]),
-        llm=llm,
-    )
+    try:
+        outcome = run_research(
+            _brief(),
+            hotels=FakeHotels([_offer("h-a", 688), _offer("h-b", 900)]),
+            llm=llm,
+        )
+    finally:
+        llm.gate.set()
     assert outcome.status == "partial"
     assert outcome.card is not None
     assert outcome.card.model == "template:scripted"
