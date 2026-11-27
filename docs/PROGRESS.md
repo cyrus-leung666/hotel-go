@@ -1,9 +1,9 @@
 # stay-agent 进度快照
 
-- 时间：2026-11-27（CST）
+- 时间：2026-11-28（CST）
 - 分支：`feat/stay-product-mvp`
-- HEAD：`6db83d2`（产品 MVP 第 1 周 Task 0–11）
-- 测试：`278 passed`
+- HEAD：`000d2e6`（产品 MVP 第 1 周 Task 0–11 + 网页快照 + 真实 LLM 冒烟）
+- 测试：`285 passed`
 
 ## 已完成
 
