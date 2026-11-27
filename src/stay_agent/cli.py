@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -24,10 +25,13 @@ from .gate import compare_reports as gate_compare
 from .gate import write_gate_markdown
 from .judge import LLMJudge, PairwiseJudge
 from .llm import DeepSeekClient, ScriptedLLM
+from .product.models import TripBrief
+from .product.service import ResearchService
 from .report import load_report, write_markdown
 from .runner import run_suite
 from .scenarios import load_suite
 from .sources import build_sources
+from .sources.base import SourceError
 from .tools import ToolRegistry
 
 app = typer.Typer(help="stay-agent: hotel price monitoring agent with eval loop", no_args_is_help=True)
@@ -291,6 +295,102 @@ def calibrate(
         f"icc={metrics['icc_1_1']:.4f} "
         f"qwk={metrics['quadratic_weighted_kappa']} -> {out}"
     )
+
+
+PRODUCT_SOURCES = ("live", "replay")
+
+
+def _validate_research_options(
+    *,
+    fake: bool,
+    source: str,
+    snapshot: str | None,
+    record: bool,
+    settings: Settings,
+) -> None:
+    """Reject ambiguous product modes before any provider or LLM is built."""
+    if source not in PRODUCT_SOURCES:
+        raise typer.BadParameter(
+            f"unsupported source {source!r}; use {' or '.join(PRODUCT_SOURCES)}"
+        )
+    if source == "replay":
+        if not snapshot:
+            raise typer.BadParameter("--source replay requires --snapshot")
+        if record:
+            raise typer.BadParameter("--record is only valid with --source live")
+        if not fake:
+            raise typer.BadParameter("--source replay only supports --fake (offline)")
+    if source == "live":
+        if record and not snapshot:
+            raise typer.BadParameter("--record requires --snapshot")
+        if snapshot and not record:
+            raise typer.BadParameter("--snapshot requires --record in live mode")
+    if not fake and not settings.deepseek_api_key:
+        raise typer.BadParameter("--real requires STAY_DEEPSEEK_API_KEY")
+
+
+@app.command("research")
+def research(
+    brief: str = typer.Option(..., "--brief", help="JSON file with a trip brief"),
+    out: str = typer.Option(None, "--out", help="write research result JSON here"),
+    fake: bool = typer.Option(True, "--fake/--real", help="template card or DeepSeek"),
+    source: str = typer.Option("live", "--source", help="live | replay"),
+    snapshot: str = typer.Option(None, "--snapshot", help="snapshot id"),
+    record: bool = typer.Option(False, "--record", help="record live responses"),
+) -> None:
+    """Run one product research job for a trip brief."""
+    settings = Settings()
+    _validate_research_options(
+        fake=fake,
+        source=source,
+        snapshot=snapshot,
+        record=record,
+        settings=settings,
+    )
+    settings.fake_llm = fake
+    settings.data_source = source
+    if snapshot:
+        settings.snapshot_id = snapshot
+    settings.record_snapshot = record
+
+    try:
+        payload = json.loads(Path(brief).read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise typer.BadParameter(f"cannot read brief {brief!r}: {exc}") from exc
+    except json.JSONDecodeError as exc:
+        raise typer.BadParameter(f"invalid brief JSON: {exc}") from exc
+    try:
+        trip = TripBrief.model_validate(payload)
+    except Exception as exc:  # noqa: BLE001 - surface as CLI error
+        raise typer.BadParameter(str(exc)) from exc
+
+    try:
+        outcome = ResearchService(settings).research(trip)
+    except (ValueError, SourceError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+    data = {
+        "status": outcome.status,
+        "card": (
+            outcome.card.model_dump(mode="json")
+            if outcome.card is not None
+            else None
+        ),
+        "steps": [asdict(step) for step in outcome.steps],
+        "error": outcome.error,
+        "next_action": outcome.next_action,
+    }
+    text = json.dumps(data, ensure_ascii=False, indent=2)
+    if out:
+        path = Path(out)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        card_id = outcome.card.card_id if outcome.card else "-"
+        typer.echo(f"status={outcome.status} card={card_id} -> {path}")
+    else:
+        typer.echo(text)
+    if outcome.status == "failed":
+        raise typer.Exit(code=1)
 
 
 @app.command()

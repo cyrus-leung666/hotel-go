@@ -239,10 +239,11 @@ stay-agent/
 | W3 | 故障注入、幂等/恢复、3 轮修复、judge 校准（位置偏差/ICC） |
 | W4 | CI 门禁、8–10 页报告、博客、3 分钟 demo |
 | W5 | 数据层 synthetic/live/replay；天气/交通/事件；工具级快照回放 |
+| W6 | 产品 MVP：三城行前决策卡、博查 + 正文抽取、SerpApi 酒店、流水线降级、CLI `research` |
 
 ## 合规
 
-- 默认 `synthetic` 完全离线；`live` 只调用官方/授权 API（Open-Meteo、高德、SerpApi），不抓取网页；
+- 默认 `synthetic` 完全离线；`live` 只调用官方/授权 API（Open-Meteo、高德、SerpApi、博查）；产品链路的正文抽取只访问博查返回的公开页面（SSRF 防护、2MB 上限）；
 - key 只放 `.env`，不提交；快照只存 provider 返回字段，不存 key/PII；
 - 工具只读，禁止预订/修改订单；`export_csv` 只能写入 `outputs/`；
 - 低频调用、遵守 provider 配额与 ToS；README 明确学习用途。
@@ -256,3 +257,26 @@ stay-agent/
 > 注入超时/空返回/响应丢失等故障，验证幂等与恢复；修复后核心场景通过率从 54.7% 提升到 100%，P95 延迟 6.99s，单任务成本 ¥0.011。
 >
 > 数据层支持 synthetic/live/replay 三模式：接 Open-Meteo、高德、SerpApi；工具级快照录制回放保证评测可复现，live 只做手动 smoke，不污染 CI 基线。
+
+## 产品链路（MVP 第 1 周）
+
+三城（上海/广州/深圳）行前酒店决策助手。链路：
+`TripBrief → 酒店价格（SerpApi）/天气/交通/活动 + 博查网页 → 排序 → LLM 综合 → 价格与引用校验 → 决策卡 JSON`
+
+```bash
+# 回放录制快照（离线，不需要 key；replay 仅支持 --fake）
+.venv/bin/stay-agent research --brief briefs/shanghai.json \
+  --source replay --snapshot product-2026-11-27 --fake --out reports/card-shanghai.json
+
+# 实时研究（需要 .env 中的 key；--fake 只用模板卡，不调 LLM）
+.venv/bin/stay-agent research --brief briefs/shanghai.json --source live --fake
+
+# 实时 + DeepSeek 综合（费用约 ¥0.02–0.06/次）
+.venv/bin/stay-agent research --brief briefs/shanghai.json --source live --real
+```
+
+- 价格只来自 provider，LLM 不输出价格字段。
+- LLM 输出的 hotel_id/evidence_ids 会校验，失败重试一次后回退模板卡（`model` 标记为 `template:<model>`）；`partial` 表示可选步骤失败或被截止时间跳过。
+- CLI 统一输出 `{status, card, steps, error, next_action}`；`failed` 退出码为 1，`partial` 仍返回卡与失败/跳过步骤。
+- 博查未配置时自动跳过网页研究（不生成网页来源）；交通未配置高德 key 时同样跳过。
+- provider 超时是名义预算（timeout × 重试 + 退避），流水线用硬步骤超时兜底；整体 job 上限 120s，并为 LLM 综合预留 60s。

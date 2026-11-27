@@ -34,6 +34,7 @@ class DeepSeekClient:
         base_url: str = "https://api.deepseek.com",
         model: str = "deepseek-flash",
         timeout_s: float = 30.0,
+        retries: int = 2,
     ) -> None:
         if not api_key:
             raise ValueError("DEEPSEEK_API_KEY is required when fake_llm=false")
@@ -41,6 +42,7 @@ class DeepSeekClient:
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.timeout_s = timeout_s
+        self.retries = retries
 
     def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> LLMResponse:
         payload = {
@@ -55,7 +57,7 @@ class DeepSeekClient:
         }
         headers = {"Authorization": f"Bearer {self.api_key}"}
         last_error: Exception | None = None
-        for attempt in range(3):
+        for attempt in range(self.retries + 1):
             try:
                 with httpx.Client(timeout=self.timeout_s) as client:
                     resp = client.post(
@@ -73,9 +75,11 @@ class DeepSeekClient:
                 return self._parse(resp.json())
             except Exception as exc:  # noqa: BLE001
                 last_error = exc
-                if attempt < 2:
+                if attempt < self.retries:
                     time.sleep(0.5 * (2**attempt))
-        raise RuntimeError(f"LLM request failed after 3 attempts: {last_error}") from last_error
+        raise RuntimeError(
+            f"LLM request failed after {self.retries + 1} attempts: {last_error}"
+        ) from last_error
 
     def _parse(self, data: dict[str, Any]) -> LLMResponse:
         choice = data["choices"][0]

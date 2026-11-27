@@ -60,10 +60,12 @@ class CityWeather:
         store: SnapshotStore | None = None,
         transport: httpx.BaseTransport | None = None,
         timeout_s: float = 10.0,
+        retries: int = 2,
     ) -> None:
         self.store = store
         self.transport = transport
         self.timeout_s = timeout_s
+        self.retries = retries
 
     def fetch(self, city: str, checkin: str, checkout: str) -> dict[str, Any]:
         config = get_city(city)
@@ -91,6 +93,7 @@ class CityWeather:
             },
             transport=self.transport,
             timeout_s=self.timeout_s,
+            retries=self.retries,
         )
         daily = payload.get("daily")
         if not isinstance(daily, dict):
@@ -146,11 +149,13 @@ class CityTraffic:
         store: SnapshotStore | None = None,
         transport: httpx.BaseTransport | None = None,
         timeout_s: float = 15.0,
+        retries: int = 2,
     ) -> None:
         self.api_key = api_key
         self.store = store
         self.transport = transport
         self.timeout_s = timeout_s
+        self.retries = retries
 
     def route(
         self,
@@ -185,6 +190,7 @@ class CityTraffic:
             },
             transport=self.transport,
             timeout_s=self.timeout_s,
+            retries=self.retries,
         )
         if str(payload.get("status")) != "1":
             raise SourceError(f"amap error: {payload.get('info')!r}")
@@ -225,6 +231,7 @@ class CityTraffic:
             params={"address": text, "city": config.amap_city, "key": self.api_key},
             transport=self.transport,
             timeout_s=self.timeout_s,
+            retries=self.retries,
         )
         if str(payload.get("status")) != "1":
             raise SourceError(f"amap geocode error: {payload.get('info')!r}")
