@@ -74,9 +74,9 @@
 - LLM 迁移 `deepseek-chat` → `deepseek-flash`（thinking 关闭，已实测）。
 - 新增 `product/`：三城简报、SerpApi 酒店、博查搜索、正文抽取（SSRF 防护）、城市级天气/交通/活动、确定性排序、LLM 综合与校验、流水线、CLI `research`。
 - 流水线：分步超时 + 整体 120s（为 LLM 预留 60s）、失败事件含 step/reason/retryable/next_action、LLM 失败→partial/模板卡（`model=template:<model>`）、成本快照。
-- 快照 `product-2026-11-27` 回放三城（上海/广州/深圳）通过：12 个 fixture（3 城 × 酒店/天气/交通/活动），manifest 的 providers/entries 与 index 一致；录制脚本要求三城全 `ready`，默认拒绝覆盖已有快照（`--force` 重建、`--web` 才录博查）。全量 **278 tests passed**。
-- 集成测试直接加载 `briefs/*.json` 并按快照 `as_of` pin today；断言每城 3 家酒店、四类来源齐全、价格来源为 `serpapi-google-hotels`。
+- 快照 `product-2026-11-28` 回放三城（上海/广州/深圳）通过：18 个 fixture（3 城 × 酒店/天气/交通/活动/2 次网页搜索），manifest providers 含 `bocha-web`，entries 与 index 一致；录制脚本要求三城全 `ready`，默认拒绝覆盖已有快照（`--force` 重建、`--web` 才录博查）。全量 **285 tests passed**。
+- 集成测试直接加载 `briefs/*.json` 并按快照 `as_of` pin today；断言每城 3 家酒店、四类上下文来源齐全、6 条网页来源、价格来源为 `serpapi-google-hotels`。
 - 三城 live 冒烟均 `ready`：每城 3 家酒店、价格为 provider 实时值、来源含 hotel/weather/traffic/events。
-- 约束：简报日期为 2026-12-05~07（Open-Meteo 预报只有约 15 天窗口，原 2027-01 日期无法录制天气）；未配置 `STAY_BOCHA_API_KEY`，快照与 live 冒烟均不含网页研究，replay 按 manifest 自动跳过博查。
-- 已知后续项：provider 超时是名义预算（硬上限由流水线步骤超时兜底）；`on_event` 必须非阻塞（API/SSE 层应入队）；page 的 DNS 解析与 trafilatura 解析不在 httpx timeout 内。
+- **真实 DeepSeek 冒烟（2026-11-28，上海 live `--real`）**：`model=deepseek-flash`、成本 ¥0.0116、3 家酒店、综合步骤 `ok`；状态 `partial` 仅因 3 篇正文抓取被 SSRF 守卫拦截。
+- 约束：本机 DNS 经代理返回 `198.18.0.0/15` fake-ip（保留地址），正文抓取按设计拒绝私网/保留地址，故本环境 page 步骤必失败；部署需真实出口或直连 DNS。简报日期为 2026-12-05~07（Open-Meteo 预报只有约 15 天窗口）；provider 超时是名义预算（硬上限由流水线步骤超时兜底）；`on_event` 必须非阻塞（API/SSE 层应入队）。
 - 未做（下一计划）：FastAPI `/api/trips/*` + SSE、Next.js 前端、缓存/配额、联盟跳转、部署。

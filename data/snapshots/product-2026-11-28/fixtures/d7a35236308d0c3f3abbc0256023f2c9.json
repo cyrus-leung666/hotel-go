@@ -1,0 +1,68 @@
+{
+  "code": 200,
+  "log_id": "09fa2c55c1f74089",
+  "msg": null,
+  "data": {
+    "_type": "SearchResponse",
+    "queryContext": {
+      "originalQuery": "上海 带父母 住哪个区域 方便"
+    },
+    "webPages": {
+      "webSearchUrl": "https://bochaai.com/search?q=上海 带父母 住哪个区域 方便",
+      "totalEstimatedMatches": 10000000,
+      "value": [
+        {
+          "id": "https://api.bochaai.com/v1/#WebPages.0",
+          "name": "上海住在哪中心一点,方便一些 - 马蜂窝",
+          "url": "https://www.mafengwo.cn/wenda/detail-9118656.html",
+          "displayUrl": "https://www.mafengwo.cn/wenda/detail-9118656.html",
+          "snippet": "建议有足够预算的住静安寺或徐家汇附近,预算有限制的住火车站附近 中山公园附近都可以,不建议住人广和南京东附近,一是太乱,晚上什么人都有也比较吵,二是真心觉得那附近环境没有静安徐汇好 == 如果你觉得T",
+          "summary": "建议有足够预算的住静安寺或徐家汇附近,预算有限制的住火车站附近 中山公园附近都可以,不建议住人广和南京东附近,一是太乱,晚上什么人都有也比较吵,二是真心觉得那附近环境没有静安徐汇好 == 如果你觉得TA的回答不错,快来给TA点个赞吧! 你的支持是对作者莫大的鼓励~ 分享 添加评论 收藏 黄浦区、徐家汇、静安区等, 的地铁还是很方便的 == 如果你觉得TA的回答不错,快来给TA点个赞吧! 你的支持是对作者莫大的鼓励~ 分享 添加评论 收藏 一种方法,跟景点选,一种方法跟交通站点选 == 如果你觉得TA的回答不错,快来给TA点个赞吧! 你的支持是对作者莫大的鼓励~ 分享 添加评论 收藏 南京路步行街、人民广场一线。 == 如果你觉得TA的回答不错,快来给TA点个赞吧! 你的支持是对作者莫大的鼓励~ 添加评论 收藏 举报 0 / 600 字 未登录 上海住在哪中心一点,方便一些 加粗   标题   无序列表   有序列表   插入图片 插入视频   添加地点   全屏模式   退出全屏模式 0 字 0 图 0 视频",
+          "siteName": "马蜂窝",
+          "siteIcon": "https://th.bochaai.com/favicon?domain_url=https://www.mafengwo.cn/wenda/detail-9118656.html",
+          "datePublished": "2017-04-25T13:25:53+08:00",
+          "dateLastCrawled": "2017-04-25T13:25:53Z",
+          "cachedPageUrl": null,
+          "language": null,
+          "isFamilyFriendly": null,
+          "isNavigational": null
+        },
+        {
+          "id": "https://api.bochaai.com/v1/#WebPages.1",
+          "name": "暑假去上海住在哪个区比较好?住在哪个区会比较方便呢?离主要景点比? 爱问知识人",
+          "url": "https://iask.sina.com.cn/b/1H23lnlQjK7f.html",
+          "displayUrl": "https://iask.sina.com.cn/b/1H23lnlQjK7f.html",
+          "snippet": "全部 全部答案 2018-09-02 01:35:40 南京路和外滩在黄浦区,上海地铁很方便,住的话这可以是个重要考量~~~~ 全部 姚*** 24 19 评论 提交评论",
+          "summary": "全部 全部答案 2018-09-02 01:35:40 南京路和外滩在黄浦区,上海地铁很方便,住的话这可以是个重要考量~~~~ 全部 姚*** 24 19 评论 提交评论",
+          "siteName": "爱问知识人",
+          "siteIcon": "https://th.bochaai.com/favicon?domain_url=https://iask.sina.com.cn/b/1H23lnlQjK7f.html",
+          "datePublished": "2018-09-02T01:35:40+08:00",
+          "dateLastCrawled": "2018-09-02T01:35:40Z",
+          "cachedPageUrl": null,
+          "language": null,
+          "isFamilyFriendly": null,
+          "isNavigational": null
+        },
+        {
+          "id": "https://api.bochaai.com/v1/#WebPages.2",
+          "name": "上海最适宜居住的区域，生活压力小、节奏慢，是许多人的首选",
+          "url": "https://m.163.com/dy/article/H2JVO8EO055256OE.html?f=post2020_dy_recommends",
+          "displayUrl": "https://m.163.com/dy/article/H2JVO8EO055256OE.html?f=post2020_dy_recommends",
+          "snippet": "对于我们来说,居住已经是普遍关注的一个话题,无论是买房还是定居,都会考虑这个城市的区域。当然区域的选择也会有很多因素,就比如说有的区域发展好,经济繁荣;有的区域环境卫生好,但发展方面却稍逊一些;还有的",
+          "summary": "对于我们来说,居住已经是普遍关注的一个话题,无论是买房还是定居,都会考虑这个城市的区域。当然区域的选择也会有很多因素,就比如说有的区域发展好,经济繁荣;有的区域环境卫生好,但发展方面却稍逊一些;还有的区域人文、生活气息浓重等。总之各有各的优势与缺点,无论怎么选择?更多的还是看个人的喜好了。\n在上海就有最适宜居住的区域,这个区域中不仅生活压力非常小,而且节奏缓慢,很多定居上海的人都会把这里视为首选之地。这个地方就是上海的徐汇区,提到徐汇区,大家首先想到的便是教育吧!上海的徐汇区是教育之最,无论是外地人还是上海人都对徐汇区的小学充满信心,这完全得益于徐汇区学校的实力。\n当然,除去教育外上海徐汇区依旧是很多人的定居的首选之地,这有很大原因是徐汇区的发展,以及地理位置。从下面的地图我们可能看到靠近上海市中心的有5个区,它们分别是虹口区、浦东新区、长宁区、徐汇区、普陀区,而从发展来看浦东新区强于徐汇、虹口、长宁等,但它们之间各有优势。\n浦东新区是近些年发展最强的一个区,这里商业繁华,夜景也是最为壮观,但生活在这个区太过于吵闹,并且房价也位于上海最高点,基于这两点很多人则放弃这里。徐汇区是居上海的第二个区域,许多人喜欢定居这里的原因:一、是这里位于上海市中心,有着很多繁华之地;二、徐汇区的教育是上海区域最好的,这也是许多人想定居徐汇区的原因。\n不知道你最喜欢上海哪个区域呢?",
+          "siteName": "网易",
+          "siteIcon": "https://th.bochaai.com/favicon?domain_url=https://m.163.com/dy/article/H2JVO8EO055256OE.html?f=post2020_dy_recommends",
+          "datePublished": null,
+          "dateLastCrawled": null,
+          "cachedPageUrl": null,
+          "language": null,
+          "isFamilyFriendly": null,
+          "isNavigational": null
+        }
+      ],
+      "someResultsRemoved": true
+    },
+    "images": null,
+    "videos": null
+  }
+}

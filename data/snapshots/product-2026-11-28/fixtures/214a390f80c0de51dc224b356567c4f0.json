@@ -1,0 +1,119 @@
+{
+  "code": 200,
+  "log_id": "86aabce9b4011a73",
+  "msg": null,
+  "data": {
+    "_type": "SearchResponse",
+    "queryContext": {
+      "originalQuery": "深圳 住哪个区域 方便"
+    },
+    "webPages": {
+      "webSearchUrl": "https://bochaai.com/search?q=深圳 住哪个区域 方便",
+      "totalEstimatedMatches": 10000000,
+      "value": [
+        {
+          "id": "https://api.bochaai.com/v1/#WebPages.0",
+          "name": "深圳最适合居住的区域有哪些 - 搜狗问问",
+          "url": "http://wenwen.sogou.com/z/q717802477.htm",
+          "displayUrl": "http://wenwen.sogou.com/z/q717802477.htm",
+          "snippet": "最好住在关内(罗湖、福田、南山)的小区里面,关内城中村里也很乱;关外(龙岗、宝安)普遍很乱;盐田没住过不清楚。不过我住在龙岗的平湖,靠近沙湾关,虽然是关外感觉治安还不错。 深圳交通方便,城市的各种公共",
+          "summary": "最好住在关内(罗湖、福田、南山)的小区里面,关内城中村里也很乱;关外(龙岗、宝安)普遍很乱;盐田没住过不清楚。不过我住在龙岗的平湖,靠近沙湾关,虽然是关外感觉治安还不错。 深圳交通方便,城市的各种公共基础设施都比较集全,行政、银行等办事效率比内地要速度,超市便利店分布密集,综合治安较好,所以深圳很适合居住。",
+          "siteName": "搜狗问答",
+          "siteIcon": "https://th.bochaai.com/favicon?domain_url=http://wenwen.sogou.com/z/q717802477.htm",
+          "datePublished": "2017-01-10T05:50:57+08:00",
+          "dateLastCrawled": "2017-01-10T05:50:57Z",
+          "cachedPageUrl": null,
+          "language": null,
+          "isFamilyFriendly": null,
+          "isNavigational": null
+        },
+        {
+          "id": "https://api.bochaai.com/v1/#WebPages.1",
+          "name": "想去深圳工作,不知道住在哪个区好,交通方便些,想在福田区,希望知道的朋友帮助下!详细些最好了--",
+          "url": "http://wenwen.sogou.com/z/q525476979.htm",
+          "displayUrl": "http://wenwen.sogou.com/z/q525476979.htm",
+          "snippet": "罗湖、福田和南山都可以。深圳的交通是最方便的,到哪都有,要租房子的话,关外比关内要便宜一些。关外如果住地铁口附近的小区或者农民房上下班都是很方便的。",
+          "summary": "罗湖、福田和南山都可以。深圳的交通是最方便的,到哪都有,要租房子的话,关外比关内要便宜一些。关外如果住地铁口附近的小区或者农民房上下班都是很方便的。",
+          "siteName": "搜狗问答",
+          "siteIcon": "https://th.bochaai.com/favicon?domain_url=http://wenwen.sogou.com/z/q525476979.htm",
+          "datePublished": "2014-03-03T10:49:33+08:00",
+          "dateLastCrawled": "2014-03-03T10:49:33Z",
+          "cachedPageUrl": null,
+          "language": null,
+          "isFamilyFriendly": null,
+          "isNavigational": null
+        },
+        {
+          "id": "https://api.bochaai.com/v1/#WebPages.2",
+          "name": "深圳哪个区最适合居住，进来才知道。",
+          "url": "https://m.163.com/dy/article/CJ71MO8J05229M4S.html",
+          "displayUrl": "https://m.163.com/dy/article/CJ71MO8J05229M4S.html",
+          "snippet": "深圳哪个区未来自己最有可能去居住吧,虽然你目前可能在市内或者关外,终究你要选择一个你可能回去住的地方吧。\n南山区、福田区、罗湖区、盐田区、宝安区、龙岗区、光明新区、坪山新区、龙华新区、大鹏新区\n深漂一",
+          "summary": "深圳哪个区未来自己最有可能去居住吧,虽然你目前可能在市内或者关外,终究你要选择一个你可能回去住的地方吧。\n南山区、福田区、罗湖区、盐田区、宝安区、龙岗区、光明新区、坪山新区、龙华新区、大鹏新区\n深漂一族们都经历着或者经历过租房、买房、不停的换地方住的过程;不仅漂泊不定,居住环境也不尽如人意。深圳这么大,到底哪些地方才是深漂们心中最适合居住的区域呢?看完下面几个地方,好像搬去住呀,只可惜心有余而力不足。\n一、 南山区华侨城据说南山华侨城的居住环境简直好到了一种境界,如果不考虑钱的问题很多人都会首选这里居住。华侨城的规划十分的合理,充分利用原有地形地貌的特点,采取依山就势,高低错落的手法,营造丰富的居住空间环境。不仅绿化很好,配套的设施也十分完备。\n二、 蛇口一带蛇口既没有福田密集的高楼,也没有罗湖人来人往拥堵的交通,也没有旅游景点的喧闹。拥有便利的交通,既能看海感受宁静悠闲,又能快速到达南山中心区参与各式活动,而且坐船一小时可以抵达香港享受都市繁华。蛇口也是许多深漂们心中舒适的居住地。\n三、 南山后海南山后海,10分钟步行商业区后你会满足的不想去探索其他地方,20分钟步行香港,,30分钟步行国家自然保护区。环境清新,地理位置便捷。相比其他区,南山已经是深漂们心中比较首选的宜居之地了。\n四、 罗湖莲塘莲塘东起深圳第一高峰——梧桐山,西至罗芳路口,北依仙湖植物园,南至深港边防莲塘河,与香港新界打鼓岭毗邻。周围配套设施也比较齐全,交通便利,不过对比其他区,罗湖区相对比较老旧一点。\n五、 盐田大小梅沙如果有车,比起市中心的繁华噪杂远离市区的大小梅沙那份宁静也吸引着很多的深漂们。面朝大海春暖花开,海子的梦想就在这里实现了。但是一个比较大的问题就是交通不够便利。这让很多人望而却步。\n六、 龙岗中心城也有不少深漂也觉得龙岗中心城是一个比较宜居的区域,龙岗中心城就像是沙漠之中的绿洲。沿途的大",
+          "siteName": "网易",
+          "siteIcon": "https://th.bochaai.com/favicon?domain_url=https://m.163.com/dy/article/CJ71MO8J05229M4S.html",
+          "datePublished": "2017-04-30T00:30:33+08:00",
+          "dateLastCrawled": "2017-04-30T00:30:33Z",
+          "cachedPageUrl": null,
+          "language": null,
+          "isFamilyFriendly": null,
+          "isNavigational": null
+        },
+        {
+          "id": "https://api.bochaai.com/v1/#WebPages.3",
+          "name": "在深圳住哪些区域比较好? - 马蜂窝",
+          "url": "https://www.mafengwo.cn/wenda/detail-3614195-10109969.html",
+          "displayUrl": "https://www.mafengwo.cn/wenda/detail-3614195-10109969.html",
+          "snippet": "的住宿资源比较丰富,要住的话还是住在罗湖,福田。也可选择住在交通枢纽附近,比如 机场,如果你喜欢清静的话,最好选择靠近山边的地方。不会被夜生活的声音所侵扰,不过 的酒店很贵,最好的办法就是住AIRBI",
+          "summary": "的住宿资源比较丰富,要住的话还是住在罗湖,福田。也可选择住在交通枢纽附近,比如 机场,如果你喜欢清静的话,最好选择靠近山边的地方。不会被夜生活的声音所侵扰,不过 的酒店很贵,最好的办法就是住AIRBINB民宿,安全干净快捷舒适还能跟房东互动,有些房子还是精心设计过的,十分漂亮。且价格一般比较便宜,性价比超高。 == 如果你觉得TA的回答不错,快来给TA点个赞吧! 你的支持是对作者莫大的鼓励~ 分享 添加评论 收藏 举报 0 / 600 字 更多回答 [题主采纳] 最好还是住在罗湖区 或者南山区。 罗湖区 购物或者吃饭逛街 实在是太方便了。 南山区 比较熟知的景点基本都在那边 而且绿化环境相当好。 其实, 的地铁很便利的。所以 只要靠近地铁站 我觉得去哪里都很方便的。 罗湖口岸附近的如家就很不错 你可以考虑下。 因为 的 酒店普遍比较贵 所以 还是建议你住如家 锦江之类的快捷旅店。青年旅社我还没住过 就不推荐你啦。 == 如果你觉得TA的回答不错,快来给TA点个赞吧! 你的支持是对作者莫大的鼓励~ 分享 4条评论 收藏 举报 查看更多>> 0 / 600 字 玩得三个区在罗湖 福田 南山 (福田属于市中心 算是罗湖南山的中间点) 在罗湖住的话也不错 东门小吃一条街什么的 地王也在那里 福田的话就是商场比较多 酒吧也集中在那边cocopark 车公庙有很多正宗韩国料理 新洲村和水围村的小店小吃也多 南山的话也是商场多 吃的也不错 主要看你想去哪 住的话福田罗湖就可以了 别去其他地方 不然不方便 你想了解什么可以问我 身为住在 吃货还是可以给你一些建议的哈哈哈 == 如果你觉得TA的回答不错,快来给TA点个赞吧! 你的支持是对作者莫大的鼓励~ 分享 1条评论 收藏 举报 热门评论 zy LV.6 : 深圳罗湖区到盐田区做地铁需要多久 赞 回复 举报 0 / 600 字 看你是什么",
+          "siteName": "马蜂窝",
+          "siteIcon": "https://th.bochaai.com/favicon?domain_url=https://www.mafengwo.cn/wenda/detail-3614195-10109969.html",
+          "datePublished": "2015-09-23T12:14:55+08:00",
+          "dateLastCrawled": "2015-09-23T12:14:55Z",
+          "cachedPageUrl": null,
+          "language": null,
+          "isFamilyFriendly": null,
+          "isNavigational": null
+        }
+      ],
+      "someResultsRemoved": true
+    },
+    "images": {
+      "id": null,
+      "readLink": null,
+      "webSearchUrl": null,
+      "value": [
+        {
+          "webSearchUrl": null,
+          "name": null,
+          "thumbnailUrl": "https://nimg.ws.126.net/?url=http%3A%2F%2Fdingyue.ws.126.net%2Fczwhau4h9pGWDBwLiH93X9dpAyTAeMq91EKBXiV9iFNN11493454612954.jpg&thumbnail=660x2147483647&quality=80&type=jpg",
+          "datePublished": null,
+          "contentUrl": "https://nimg.ws.126.net/?url=http%3A%2F%2Fdingyue.ws.126.net%2Fczwhau4h9pGWDBwLiH93X9dpAyTAeMq91EKBXiV9iFNN11493454612954.jpg&thumbnail=660x2147483647&quality=80&type=jpg",
+          "hostPageUrl": "https://m.163.com/dy/article/CJ71MO8J05229M4S.html",
+          "contentSize": null,
+          "encodingFormat": null,
+          "hostPageDisplayUrl": "https://m.163.com/dy/article/CJ71MO8J05229M4S.html",
+          "width": 640,
+          "height": 480,
+          "thumbnail": null
+        },
+        {
+          "webSearchUrl": null,
+          "name": null,
+          "thumbnailUrl": "https://p1-q.mafengwo.net/s11/M00/7D/5E/wKgBEFswOTqABUWcAABBWLvuXkA99.jpeg?imageMogr2%2Fthumbnail%2F%2148x48r%2Fgravity%2FCenter%2Fcrop%2F%2148x48%2Fquality%2F90",
+          "datePublished": null,
+          "contentUrl": "https://p1-q.mafengwo.net/s11/M00/7D/5E/wKgBEFswOTqABUWcAABBWLvuXkA99.jpeg?imageMogr2%2Fthumbnail%2F%2148x48r%2Fgravity%2FCenter%2Fcrop%2F%2148x48%2Fquality%2F90",
+          "hostPageUrl": "https://www.mafengwo.cn/wenda/detail-3614195-10109969.html",
+          "contentSize": null,
+          "encodingFormat": null,
+          "hostPageDisplayUrl": "https://www.mafengwo.cn/wenda/detail-3614195-10109969.html",
+          "width": 0,
+          "height": 0,
+          "thumbnail": null
+        }
+      ],
+      "isFamilyFriendly": null
+    },
+    "videos": null
+  }
+}

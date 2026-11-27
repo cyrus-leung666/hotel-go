@@ -1,11 +1,11 @@
 {
   "city": "广州",
-  "summary": "广州南站→广州市中心 约 33 分钟",
+  "summary": "广州南站→广州市中心 约 28 分钟",
   "origin": "广州南站",
   "destination": "广州市中心",
   "distance_km": 19.37,
-  "duration_min": 32.7,
+  "duration_min": 27.6,
   "traffic_lights": 20,
   "source": "amap",
-  "fetched_at": "2026-11-27T14:42:12+00:00"
+  "fetched_at": "2026-11-27T17:55:33+00:00"
 }

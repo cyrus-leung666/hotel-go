@@ -1,11 +1,11 @@
 {
   "city": "上海",
-  "summary": "虹桥机场→上海市中心 约 34 分钟",
+  "summary": "虹桥机场→上海市中心 约 26 分钟",
   "origin": "虹桥机场",
   "destination": "上海市中心",
   "distance_km": 20.85,
-  "duration_min": 33.6,
+  "duration_min": 26.0,
   "traffic_lights": 11,
   "source": "amap",
-  "fetched_at": "2026-11-27T14:42:06+00:00"
+  "fetched_at": "2026-11-27T17:55:27+00:00"
 }

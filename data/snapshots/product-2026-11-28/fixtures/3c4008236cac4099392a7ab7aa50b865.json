@@ -1,11 +1,11 @@
 {
   "city": "深圳",
-  "summary": "深圳北站→深圳市中心 约 17 分钟",
+  "summary": "深圳北站→深圳市中心 约 16 分钟",
   "origin": "深圳北站",
   "destination": "深圳市中心",
   "distance_km": 10.01,
-  "duration_min": 17.3,
+  "duration_min": 15.6,
   "traffic_lights": 7,
   "source": "amap",
-  "fetched_at": "2026-11-27T14:42:19+00:00"
+  "fetched_at": "2026-11-27T17:55:48+00:00"
 }

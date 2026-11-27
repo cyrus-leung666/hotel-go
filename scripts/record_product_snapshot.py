@@ -15,7 +15,7 @@ BRIEF_PATHS = [
     Path("briefs/guangzhou.json"),
     Path("briefs/shenzhen.json"),
 ]
-SNAPSHOT_ID = "product-2026-11-27"
+SNAPSHOT_ID = "product-2026-11-28"
 
 
 def main() -> None:

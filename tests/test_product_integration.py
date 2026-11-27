@@ -7,9 +7,9 @@ from stay_agent.config import Settings
 from stay_agent.product.models import TripBrief
 from stay_agent.product.service import ResearchService
 
-SNAPSHOT_ID = "product-2026-11-27"
+SNAPSHOT_ID = "product-2026-11-28"
 SNAPSHOT_DIR = Path(__file__).resolve().parents[1] / "data" / "snapshots"
-RECORDED_TODAY = date(2026, 11, 27)
+RECORDED_TODAY = date(2026, 11, 28)
 
 BRIEF_PATHS = {
     "上海": Path(__file__).resolve().parents[1] / "briefs" / "shanghai.json",
@@ -36,12 +36,13 @@ def test_snapshot_manifest_and_index_are_consistent():
     ]
     keys = [row["key"] for row in rows]
     assert len(keys) == len(set(keys))
-    assert manifest["entries"] == len(keys) == 12
+    assert manifest["entries"] == len(keys) == 18
     assert set(manifest["providers"]) == {
         "serpapi-hotels",
         "open-meteo-weather",
         "amap-traffic",
         "serpapi-events",
+        "bocha-web",
     }
     for row in rows:
         assert (root / row["file"]).exists()
@@ -69,6 +70,9 @@ def test_replay_three_cities():
             "src_traffic",
             "src_events",
         } <= source_ids
+        assert len(
+            [source for source in card.sources if source["kind"] == "web"]
+        ) == 6
         for hotel in card.hotels:
             assert hotel.price_cny is not None and hotel.price_cny > 0
             assert hotel.price_source == "serpapi-google-hotels"

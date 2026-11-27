@@ -266,7 +266,7 @@ stay-agent/
 ```bash
 # 回放录制快照（离线，不需要 key；replay 仅支持 --fake）
 .venv/bin/stay-agent research --brief briefs/shanghai.json \
-  --source replay --snapshot product-2026-11-27 --fake --out reports/card-shanghai.json
+  --source replay --snapshot product-2026-11-28 --fake --out reports/card-shanghai.json
 
 # 实时研究（需要 .env 中的 key；--fake 只用模板卡，不调 LLM）
 .venv/bin/stay-agent research --brief briefs/shanghai.json --source live --fake
