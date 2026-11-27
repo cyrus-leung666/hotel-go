@@ -357,7 +357,7 @@ def test_pipeline_falls_back_to_extra_page_candidates():
         llm=llm,
         max_pages=3,
     )
-    assert outcome.status == "partial"
+    assert outcome.status == "ready"
     assert outcome.card is not None
     assert pagefetch.urls == [
         f"https://example.com/{index}" for index in (1, 2, 3, 4)
@@ -366,6 +366,27 @@ def test_pipeline_falls_back_to_extra_page_candidates():
     assert statuses["page_3"] == "failed"
     assert statuses["page_4"] == "ok"
     assert "page_5" not in statuses
+
+
+def test_pipeline_partial_when_page_quota_not_filled():
+    pagefetch = SelectivePageFetch({_web(i).url for i in (3, 4, 5)})
+    llm = ScriptedLLM([{"final": json.dumps(_valid_draft())}])
+    outcome = run_research(
+        _brief(),
+        hotels=FakeHotels([_offer("h-a", 688), _offer("h-b", 900)]),
+        websearch=FakeWebSearch([_web(i) for i in range(1, 6)]),
+        pagefetch=pagefetch,
+        llm=llm,
+        max_pages=3,
+    )
+    assert outcome.status == "partial"
+    assert outcome.card is not None
+    assert pagefetch.urls == [
+        f"https://example.com/{index}" for index in (1, 2, 3, 4, 5)
+    ]
+    assert sum(
+        1 for step in outcome.steps if step.step.startswith("page_") and step.status == "ok"
+    ) == 2
 
 
 def test_pipeline_fetches_first_max_pages_with_llm():

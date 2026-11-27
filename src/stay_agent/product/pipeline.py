@@ -520,7 +520,14 @@ def run_research(
             cost_cny=total_cost,
         )
 
-    degraded = any(step.status != "ok" for step in steps)
+    # Page extraction is best-effort: candidate failures are tolerated once we
+    # have max_pages usable pages for synthesis.
+    pages_complete = max_pages > 0 and len(pages) >= max_pages
+    degraded = any(
+        step.status != "ok"
+        and not (pages_complete and step.step.startswith("page_"))
+        for step in steps
+    )
     outcome = ResearchOutcome(
         status="partial" if degraded else "ready",
         card=card,
