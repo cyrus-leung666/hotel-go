@@ -399,8 +399,13 @@ def run_research(
         web_results = web_results[:web_results_limit]
 
     pages: list[PageText] = []
-    if pagefetch is not None and llm is not None and web_results:
-        for index, web in enumerate(web_results[:max_pages], start=1):
+    if pagefetch is not None and llm is not None and web_results and max_pages > 0:
+        # Try every candidate so anti-bot/JS pages don't leave the synthesis
+        # prompt short; stop as soon as max_pages succeed.
+        attempts = len(web_results)
+        for index, web in enumerate(web_results[:attempts], start=1):
+            if len(pages) >= max_pages:
+                break
             budget = remaining_optional()
             if budget <= 0:
                 steps.append(_skipped(f"page_{index}", on_event))

@@ -78,5 +78,6 @@
 - 集成测试直接加载 `briefs/*.json` 并按快照 `as_of` pin today；断言每城 3 家酒店、四类上下文来源齐全、6 条网页来源、价格来源为 `serpapi-google-hotels`。
 - 三城 live 冒烟均 `ready`：每城 3 家酒店、价格为 provider 实时值、来源含 hotel/weather/traffic/events。
 - **真实 DeepSeek 冒烟（2026-11-28，上海 live `--real`）**：`model=deepseek-flash`、成本 ¥0.0116、3 家酒店、综合步骤 `ok`；状态 `partial` 仅因 3 篇正文抓取被 SSRF 守卫拦截。
-- 约束：本机 DNS 经代理返回 `198.18.0.0/15` fake-ip（保留地址），正文抓取按设计拒绝私网/保留地址，故本环境 page 步骤必失败；部署需真实出口或直连 DNS。简报日期为 2026-12-05~07（Open-Meteo 预报只有约 15 天窗口）；provider 超时是名义预算（硬上限由流水线步骤超时兜底）；`on_event` 必须非阻塞（API/SSE 层应入队）。
+- 正文抽取改为 best-effort：按去重后的网页候选依次尝试，凑满 `max_pages` 篇成功即停止；反爬/JS 页面失败仍记入 `steps`，整体状态保持 `partial`。
+- 约束：本机 DNS 经代理返回 `198.18.0.0/15` fake-ip（保留地址），正文抓取按设计拒绝私网/保留地址；需在 Clash Verge 的 `fake-ip-filter` 中为需要抓取的域名放行真实 DNS，部署需真实出口或直连 DNS。简报日期为 2026-12-05~07（Open-Meteo 预报只有约 15 天窗口）；provider 超时是名义预算（硬上限由流水线步骤超时兜底）；`on_event` 必须非阻塞（API/SSE 层应入队）。
 - 未做（下一计划）：FastAPI `/api/trips/*` + SSE、Next.js 前端、缓存/配额、联盟跳转、部署。

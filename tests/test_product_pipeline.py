@@ -103,6 +103,20 @@ class FakePageFetch:
         return PageText(url=url, title="article", text="body", fetched_at="2026-11-26")
 
 
+class SelectivePageFetch(FakePageFetch):
+    def __init__(self, bad_urls):
+        super().__init__()
+        self.bad_urls = set(bad_urls)
+
+    def fetch(self, url):
+        self.urls.append(url)
+        if url in self.bad_urls:
+            raise SourceError("no article text extracted")
+        return PageText(
+            url=url, title="article", text="body", fetched_at="2026-11-26"
+        )
+
+
 class FailingLLM:
     def chat(self, messages, tools):
         raise RuntimeError("llm down")
@@ -330,6 +344,28 @@ def test_broken_event_callback_does_not_fail_research():
     )
     assert outcome.status == "ready"
     assert outcome.card is not None
+
+
+def test_pipeline_falls_back_to_extra_page_candidates():
+    pagefetch = SelectivePageFetch({_web(3).url})
+    llm = ScriptedLLM([{"final": json.dumps(_valid_draft())}])
+    outcome = run_research(
+        _brief(),
+        hotels=FakeHotels([_offer("h-a", 688), _offer("h-b", 900)]),
+        websearch=FakeWebSearch([_web(i) for i in range(1, 6)]),
+        pagefetch=pagefetch,
+        llm=llm,
+        max_pages=3,
+    )
+    assert outcome.status == "partial"
+    assert outcome.card is not None
+    assert pagefetch.urls == [
+        f"https://example.com/{index}" for index in (1, 2, 3, 4)
+    ]
+    statuses = {step.step: step.status for step in outcome.steps}
+    assert statuses["page_3"] == "failed"
+    assert statuses["page_4"] == "ok"
+    assert "page_5" not in statuses
 
 
 def test_pipeline_fetches_first_max_pages_with_llm():
