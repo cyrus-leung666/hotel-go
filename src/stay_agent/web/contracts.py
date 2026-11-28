@@ -66,6 +66,8 @@ class ConfigResponse(BaseModel):
     preferences: list[str]
     defaults: dict[str, Any]
     example_share_id: str | None = None
+    live_available: bool = False
+    replay_dates: dict[str, str] | None = None
 
 
 class ResearchAccepted(BaseModel):

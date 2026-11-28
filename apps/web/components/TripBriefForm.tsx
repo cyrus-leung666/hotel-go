@@ -8,11 +8,44 @@ import { ApiError, getConfig, startResearch } from "@/lib/api";
 import type { ConfigResponse, TripBrief } from "@/lib/types";
 
 type LoadState = "loading" | "ready" | "error";
+type Source = "replay" | "live";
+
+const MAX_LEAD_DAYS = 60;
+
+function pad(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+function todayIso(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+function addDays(iso: string, days: number): string {
+  const [year, month, day] = iso.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + days));
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(
+    date.getUTCDate(),
+  )}`;
+}
+
+function validateDates(
+  form: TripBrief,
+  today: string,
+  maxDate: string,
+): string | null {
+  if (!form.checkin || !form.checkout) return "请选择入住和退房日期。";
+  if (form.checkin < today) return "入住日期不能早于今天。";
+  if (form.checkout <= form.checkin) return "退房日期必须晚于入住日期。";
+  if (form.checkout > maxDate) return `日期需在 ${MAX_LEAD_DAYS} 天内。`;
+  return null;
+}
 
 export default function TripBriefForm() {
   const router = useRouter();
   const [config, setConfig] = useState<ConfigResponse | null>(null);
   const [form, setForm] = useState<TripBrief | null>(null);
+  const [source, setSource] = useState<Source>("replay");
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [error, setError] = useState<{ message: string; next?: string | null } | null>(
     null,
@@ -24,8 +57,21 @@ export default function TripBriefForm() {
     setError(null);
     try {
       const next = await getConfig();
+      const today = todayIso();
+      const snapshotUsable = Boolean(
+        next.replay_dates && next.replay_dates.checkin >= today,
+      );
+      const initialSource: Source =
+        next.live_available && (next.mode === "live" || !snapshotUsable)
+          ? "live"
+          : "replay";
+      const initialBrief =
+        initialSource === "replay" && next.replay_dates
+          ? { ...next.defaults, ...next.replay_dates }
+          : next.defaults;
       setConfig(next);
-      setForm(next.defaults);
+      setForm(initialBrief);
+      setSource(initialSource);
       setLoadState("ready");
     } catch (exc) {
       setLoadState("error");
@@ -60,17 +106,64 @@ export default function TripBriefForm() {
     });
   }
 
+  function chooseSource(nextSource: Source) {
+    if (!config) return;
+    if (nextSource === "live" && !config.live_available) return;
+    if (nextSource === "replay" && !config.replay_dates) return;
+    setSource(nextSource);
+    setError(null);
+    if (nextSource === "replay" && config.replay_dates) {
+      update({
+        checkin: config.replay_dates.checkin,
+        checkout: config.replay_dates.checkout,
+      });
+    }
+  }
+
+  function changeCheckin(value: string) {
+    setForm((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, checkin: value };
+      if (value && next.checkout <= value) {
+        next.checkout = addDays(value, 1);
+      }
+      return next;
+    });
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!form) return;
+    if (!form || !config) return;
+    const today = todayIso();
+    const maxDate = addDays(today, MAX_LEAD_DAYS);
+    const validation = validateDates(form, today, maxDate);
+    if (validation) {
+      setError({ message: validation });
+      return;
+    }
+    if (
+      source === "replay" &&
+      config.replay_dates &&
+      (form.checkin !== config.replay_dates.checkin ||
+        form.checkout !== config.replay_dates.checkout)
+    ) {
+      setError({
+        message: "演示快照只覆盖固定日期，无法自定义。",
+        next: "切换到实时数据，或恢复快照日期。",
+      });
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
-      const result = await startResearch({
-        ...form,
-        origin: form.origin || null,
-        notes: form.notes ?? "",
-      });
+      const result = await startResearch(
+        {
+          ...form,
+          origin: form.origin || null,
+          notes: form.notes ?? "",
+        },
+        source,
+      );
       router.push(`/research/${result.job_id}`);
     } catch (exc) {
       setError({
@@ -108,28 +201,60 @@ export default function TripBriefForm() {
     );
   }
 
-  const replay = config.mode === "replay";
-  const nights = Math.max(
-    0,
-    Math.round(
-      (new Date(form.checkout).getTime() - new Date(form.checkin).getTime()) /
-        86400000,
-    ),
+  const today = todayIso();
+  const maxDate = addDays(today, MAX_LEAD_DAYS);
+  const replayDates = config.replay_dates;
+  const replayUsable = Boolean(replayDates && replayDates.checkin >= today);
+  const dateError = validateDates(form, today, maxDate);
+  const replayMismatch = Boolean(
+    source === "replay" &&
+      replayDates &&
+      (form.checkin !== replayDates.checkin || form.checkout !== replayDates.checkout),
   );
+  const nightsRaw = Math.round(
+    (new Date(form.checkout).getTime() - new Date(form.checkin).getTime()) /
+      86400000,
+  );
+  const nights = Number.isFinite(nightsRaw) ? Math.max(0, nightsRaw) : 0;
+  const checkoutMin = form.checkin ? addDays(form.checkin, 1) : addDays(today, 1);
 
   return (
     <aside className="form-card">
       <div className="form-head">
         <p className="eyebrow">TRIP BRIEF</p>
-        <span className={`mode-badge ${replay ? "mode-replay" : "mode-live"}`}>
-          {replay ? "演示快照" : "实时数据"}
-        </span>
+        <div className="mode-switch" role="group" aria-label="数据模式">
+          <button
+            type="button"
+            className={source === "replay" ? "is-selected" : ""}
+            aria-pressed={source === "replay"}
+            disabled={!replayUsable}
+            onClick={() => chooseSource("replay")}
+          >
+            演示快照
+          </button>
+          <button
+            type="button"
+            className={source === "live" ? "is-selected" : ""}
+            aria-pressed={source === "live"}
+            disabled={!config.live_available}
+            title={
+              config.live_available
+                ? "调用实时 SerpApi / DeepSeek"
+                : "未配置 live key"
+            }
+            onClick={() => chooseSource("live")}
+          >
+            实时数据
+          </button>
+        </div>
       </div>
       <h2 className="form-title">告诉我这趟行程</h2>
       <p className="form-hint">
-        {replay
-          ? `使用 ${config.snapshot ?? "内置快照"}，日期固定为演示区间，结果可复现。`
-          : "将调用实时酒店、天气、交通与网页来源。"}
+        {source === "replay" && replayDates
+          ? `演示快照覆盖 ${replayDates.checkin} → ${replayDates.checkout}；其他日期请切换实时数据。`
+          : config.live_available
+            ? "实时数据会调用 SerpApi / DeepSeek 等外部服务，按量计费。"
+            : "未配置 live key，当前只能使用演示快照。"}
       </p>
 
       <form onSubmit={submit}>
@@ -156,8 +281,9 @@ export default function TripBriefForm() {
             <input
               type="date"
               value={form.checkin}
-              disabled={replay}
-              onChange={(event) => update({ checkin: event.target.value })}
+              min={today}
+              max={maxDate}
+              onChange={(event) => changeCheckin(event.target.value)}
             />
           </label>
           <label className="field">
@@ -165,7 +291,8 @@ export default function TripBriefForm() {
             <input
               type="date"
               value={form.checkout}
-              disabled={replay}
+              min={checkoutMin}
+              max={maxDate}
               onChange={(event) => update({ checkout: event.target.value })}
             />
           </label>
@@ -245,6 +372,39 @@ export default function TripBriefForm() {
           />
         </label>
 
+        {dateError ? (
+          <p className="form-error" role="alert">
+            {dateError}
+          </p>
+        ) : null}
+
+        {replayMismatch ? (
+          <div className="form-warning" role="alert">
+            <span>
+              演示快照只覆盖{" "}
+              {replayDates?.checkin} → {replayDates?.checkout}。
+            </span>
+            {config.live_available ? (
+              <button
+                type="button"
+                className="inline-button"
+                onClick={() => chooseSource("live")}
+              >
+                切换到实时数据
+              </button>
+            ) : (
+              <span>配置 live key 后才能自定义日期。</span>
+            )}
+            <button
+              type="button"
+              className="inline-button"
+              onClick={() => chooseSource("replay")}
+            >
+              恢复快照日期
+            </button>
+          </div>
+        ) : null}
+
         {error ? (
           <div className="form-error" role="alert">
             <strong>{error.message}</strong>
@@ -252,7 +412,11 @@ export default function TripBriefForm() {
           </div>
         ) : null}
 
-        <button type="submit" className="button-primary submit" disabled={submitting}>
+        <button
+          type="submit"
+          className="button-primary submit"
+          disabled={submitting || Boolean(dateError) || replayMismatch}
+        >
           {submitting ? "正在提交…" : `生成决策卡 · ${nights} 晚`}
         </button>
       </form>

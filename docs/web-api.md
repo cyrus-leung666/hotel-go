@@ -39,11 +39,15 @@ Base URL（本地）：`http://127.0.0.1:8000`
     "origin": "虹桥机场",
     "notes": "想去外滩和武康路"
   },
-  "example_share_id": "s_xxx"
+  "example_share_id": "s_xxx",
+  "live_available": false,
+  "replay_dates": {"checkin": "2026-12-05", "checkout": "2026-12-07"}
 }
 ```
 
 - replay 的 `defaults` 使用快照日期；live 覆盖为今天 +10 / +12 天。
+- `live_available` 表示是否配置了 live 所需的 SerpApi/DeepSeek key（模板卡模式只需 SerpApi）。
+- `replay_dates` 是快照覆盖的固定日期；自定义日期必须切到 live。
 - `example_share_id` 可能为 `null`。
 
 ## POST /api/trips/research
@@ -63,13 +67,15 @@ Base URL（本地）：`http://127.0.0.1:8000`
 }
 ```
 
+可选 query：`?source=replay|live`，按本次请求覆盖数据源（默认用服务配置）。`replay` 只覆盖快照日期；自定义日期用 `live`。
+
 响应 `202 Accepted`：
 
 ```json
 {"job_id": "job_...", "status": "queued"}
 ```
 
-`Location: /api/trips/{job_id}`。校验失败 400 `invalid_brief`；live 缺 key 400 `config`；请求体不是合法 JSON 时 400 `invalid_request`。`notes` 最长 500 字。
+`Location: /api/trips/{job_id}`。校验失败 400 `invalid_brief`；live 缺 key 400 `config`；非法 source 400 `invalid_source`；请求体不是合法 JSON 时 400 `invalid_request`。`notes` 最长 500 字；日期不得早于今天、退房晚于入住、最多 60 天。
 
 ## GET /api/trips/{job_id}
 

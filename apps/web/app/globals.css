@@ -655,3 +655,57 @@ textarea {
 .share-cta .button-primary {
   min-width: 180px;
 }
+
+/* Mode switch + inline validation */
+.mode-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  border: 1px solid var(--line);
+  background: var(--line);
+}
+
+.mode-switch button {
+  border: 0;
+  background: #fffef9;
+  color: var(--muted);
+  padding: 5px 8px;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.mode-switch button.is-selected {
+  background: var(--pine);
+  color: #fffdf7;
+  font-weight: 650;
+}
+
+.mode-switch button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.form-warning {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--amber);
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.inline-button {
+  align-self: flex-start;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--pine);
+  font-size: 11px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}

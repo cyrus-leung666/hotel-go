@@ -43,11 +43,14 @@ export const getConfig = () => request<ConfigResponse>("/api/config");
 export const getJob = (jobId: string) =>
   request<JobResponse>(`/api/trips/${jobId}`);
 
-export const startResearch = (brief: TripBrief) =>
-  request<{ job_id: string; status: "queued" }>("/api/trips/research", {
-    method: "POST",
-    body: JSON.stringify(brief),
-  });
+export const startResearch = (brief: TripBrief, source: "replay" | "live") =>
+  request<{ job_id: string; status: "queued" }>(
+    `/api/trips/research?source=${source}`,
+    {
+      method: "POST",
+      body: JSON.stringify(brief),
+    },
+  );
 
 export const streamUrl = (jobId: string) => `/api/trips/${jobId}/stream`;
 

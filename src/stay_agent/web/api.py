@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from typing import Any
 
-from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -58,6 +58,20 @@ def _defaults(settings: Settings) -> dict[str, Any]:
         payload["checkin"] = (today + timedelta(days=10)).isoformat()
         payload["checkout"] = (today + timedelta(days=12)).isoformat()
     return payload
+
+
+def _replay_dates(settings: Settings) -> dict[str, str] | None:
+    try:
+        payload = json.loads(settings.web_default_brief.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    checkin = payload.get("checkin")
+    checkout = payload.get("checkout")
+    if not isinstance(checkin, str) or not isinstance(checkout, str):
+        return None
+    return {"checkin": checkin, "checkout": checkout}
 
 
 def _validate_brief(payload: Any, settings: Settings) -> TripBrief:
@@ -190,6 +204,10 @@ def create_app(
     def config(request: Request) -> ConfigResponse:
         state = request.app.state
         current: Settings = state.settings
+        live_available = bool(
+            current.serpapi_api_key
+            and (current.web_fake_llm is True or current.deepseek_api_key)
+        )
         return ConfigResponse(
             mode=current.data_source,
             snapshot=current.snapshot_id,
@@ -199,6 +217,8 @@ def create_app(
             preferences=list(PREFERENCES),
             defaults=_defaults(current),
             example_share_id=state.example_share_id,
+            live_available=live_available,
+            replay_dates=_replay_dates(current),
         )
 
     @app.get("/api/health", response_model=HealthResponse)
@@ -217,14 +237,43 @@ def create_app(
         responses={400: {"model": ErrorResponse}},
     )
     def start_research(
-        payload: dict[str, Any], request: Request, response: Response
+        payload: dict[str, Any],
+        request: Request,
+        response: Response,
+        source: str | None = Query(default=None, description="replay | live"),
     ) -> ResearchAccepted:
         state = request.app.state
         current: Settings = state.settings
-        trip = _validate_brief(payload, current)
-        _preflight_live(current)
+        job_settings = web_settings(current)
+        if source is not None:
+            if source not in ("replay", "live"):
+                raise HTTPException(
+                    status_code=400,
+                    detail={
+                        "error": "invalid_source",
+                        "message": "source 只能是 replay 或 live",
+                        "next_action": "重新选择数据模式",
+                    },
+                )
+            if source == "live":
+                job_settings.data_source = "live"
+                job_settings.snapshot_id = None
+                job_settings.fake_llm = (
+                    current.web_fake_llm
+                    if current.web_fake_llm is not None
+                    else False
+                )
+            else:
+                job_settings.data_source = "replay"
+                job_settings.snapshot_id = current.web_snapshot
+                job_settings.fake_llm = True
+        trip = _validate_brief(payload, job_settings)
+        _preflight_live(job_settings)
         job_id = state.runner.submit(
-            trip, source=current.data_source, snapshot=current.snapshot_id
+            trip,
+            source=job_settings.data_source,
+            snapshot=job_settings.snapshot_id,
+            settings=job_settings,
         )
         response.headers["Location"] = f"/api/trips/{job_id}"
         return ResearchAccepted(job_id=job_id)

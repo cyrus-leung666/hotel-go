@@ -45,15 +45,22 @@ class JobRunner:
         )
 
     def submit(
-        self, brief: TripBrief, *, source: str, snapshot: str | None
+        self,
+        brief: TripBrief,
+        *,
+        source: str,
+        snapshot: str | None,
+        settings: Settings | None = None,
     ) -> str:
         job_id = self.store.create(
             brief.model_dump(mode="json"), source=source, snapshot=snapshot
         )
-        self._executor.submit(self._run, job_id, brief)
+        self._executor.submit(self._run, job_id, brief, settings or self.settings)
         return job_id
 
-    def _run(self, job_id: str, brief: TripBrief) -> None:
+    def _run(
+        self, job_id: str, brief: TripBrief, settings: Settings | None
+    ) -> None:
         self.store.set_status(job_id, "researching")
         events: queue.Queue[dict[str, Any] | None] = queue.Queue()
         writer = threading.Thread(
@@ -65,7 +72,7 @@ class JobRunner:
         writer.start()
 
         try:
-            service = self._factory(self.settings)
+            service = self._factory(settings)
             outcome = service.research(
                 brief, on_event=lambda event: self._enqueue(events, event)
             )

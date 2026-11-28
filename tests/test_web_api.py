@@ -50,6 +50,11 @@ def test_config_and_health(tmp_path):
         assert config["cities"] == ["上海", "广州", "深圳"]
         assert config["defaults"]["city"] == "上海"
         assert config["defaults"]["checkin"] == "2026-12-05"
+        assert config["live_available"] is False
+        assert config["replay_dates"] == {
+            "checkin": "2026-12-05",
+            "checkout": "2026-12-07",
+        }
         assert client.get("/api/health").json()["status"] == "ok"
 
 
@@ -197,3 +202,31 @@ def test_sse_finished_job_returns_204_on_reconnect(tmp_path):
             f"/api/trips/{job_id}/stream", headers={"Last-Event-ID": "0"}
         )
         assert response.status_code == 204
+
+
+def test_explicit_source_replay_is_recorded(tmp_path):
+    client, store = _client(tmp_path)
+    with client:
+        response = client.post("/api/trips/research?source=replay", json=_brief())
+        assert response.status_code == 202
+        job_id = response.json()["job_id"]
+        record = store.get(job_id)
+        assert record is not None
+        assert record.source == "replay"
+        assert record.snapshot == "product-2026-11-28"
+
+
+def test_explicit_source_live_requires_keys(tmp_path):
+    client, _ = _client(tmp_path)
+    with client:
+        response = client.post("/api/trips/research?source=live", json=_brief())
+        assert response.status_code == 400
+        assert response.json()["error"] == "config"
+
+
+def test_unknown_source_is_rejected(tmp_path):
+    client, _ = _client(tmp_path)
+    with client:
+        response = client.post("/api/trips/research?source=synthetic", json=_brief())
+        assert response.status_code == 400
+        assert response.json()["error"] == "invalid_source"

@@ -34,6 +34,8 @@ export interface ConfigResponse {
   preferences: string[];
   defaults: TripBrief;
   example_share_id: string | null;
+  live_available: boolean;
+  replay_dates: { checkin: string; checkout: string } | null;
 }
 
 export interface StepPayload {
