@@ -164,7 +164,7 @@ make web-ui
 ```
 
 - `/`：行程简报表单；`/research/{job_id}`：SSE 进度 + 决策卡；`/s/{share_id}`：只读分享页。
-- 默认 `STAY_WEB_DATA_SOURCE=replay`，日期固定为 `product-2026-11-28` 快照区间；切 live 需配置 `.env` 中的 SerpApi/DeepSeek（博查/高德可选）。
+- 默认 `STAY_WEB_DATA_SOURCE=replay`，演示快照只覆盖固定日期；表单里的日期可自定义，但需切到「实时数据」（配置 `.env` 中的 SerpApi/DeepSeek；博查/高德可选）。
 - API 契约与字段说明见 [`docs/web-api.md`](docs/web-api.md)。
 - Docker：`docker compose -f docker-compose.web.yml up --build`（需要当前用户加入 `docker` 组）；网页在 `:3000`，API 在 `:8000`。
 - 本地截图：[首页](docs/web/home.png)、[研究结果](docs/web/research.png)、[分享页](docs/web/share.png)。
