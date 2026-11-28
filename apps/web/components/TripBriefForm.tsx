@@ -182,7 +182,6 @@ export default function TripBriefForm() {
   if (loadState === "loading") {
     return (
       <aside className="form-card" aria-busy="true">
-        <p className="eyebrow">TRIP BRIEF</p>
         <h2 className="form-title">正在读取演示配置…</h2>
         <div className="skeleton" />
         <div className="skeleton short" />
@@ -193,7 +192,6 @@ export default function TripBriefForm() {
   if (loadState === "error" || !form || !config) {
     return (
       <aside className="form-card">
-        <p className="eyebrow">TRIP BRIEF</p>
         <h2 className="form-title">研究服务未连接</h2>
         <p className="form-error" role="alert">
           {error?.message}
@@ -228,7 +226,7 @@ export default function TripBriefForm() {
   return (
     <aside className="form-card">
       <div className="form-head">
-        <p className="eyebrow">TRIP BRIEF</p>
+        <h2 className="form-title">告诉我这趟行程</h2>
         <div className="mode-switch" role="group" aria-label="数据模式">
           <button
             type="button"
@@ -255,7 +253,6 @@ export default function TripBriefForm() {
           </button>
         </div>
       </div>
-      <h2 className="form-title">告诉我这趟行程</h2>
       <p className="form-hint">
         {source === "replay" && replayDates
           ? `演示快照覆盖 ${replayDates.checkin} → ${replayDates.checkout}；其他日期请切换实时数据。`

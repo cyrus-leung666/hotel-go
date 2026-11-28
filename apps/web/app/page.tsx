@@ -19,7 +19,6 @@ export default function HomePage() {
 
       <div className="landing-grid">
         <section className="landing-copy">
-          <p className="eyebrow">TRIP DECISION, NOT ANOTHER SEARCH BOX</p>
           <h1 className="display landing-title">
             把一座城市，
             <br />

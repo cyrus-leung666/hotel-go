@@ -1,4 +1,4 @@
-import { STEP_ORDER, stepLabel } from "@/lib/steps";
+import { STEP_ORDER, stepLabel, stepSortKey } from "@/lib/steps";
 import type { JobStatus, SSEEvent, StepPayload } from "@/lib/types";
 
 const TERMINAL: JobStatus[] = ["ready", "partial", "failed"];
@@ -47,10 +47,9 @@ function buildRows(
     });
   }
 
-  const order: string[] = [...STEP_ORDER];
-  for (const key of map.keys()) {
-    if (!order.includes(key)) order.push(key);
-  }
+  const order = [...new Set([...STEP_ORDER, ...map.keys()])].sort(
+    (a, b) => stepSortKey(a) - stepSortKey(b),
+  );
   return order
     .filter((step) => map.has(step) || !terminal)
     .map((step) => map.get(step) ?? { step, status: "waiting" });

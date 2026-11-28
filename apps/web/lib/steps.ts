@@ -19,6 +19,20 @@ const LABELS: Record<string, string> = {
   synthesize: "AI 综合",
 };
 
+export function stepSortKey(step: string): number {
+  const fixed: Record<string, number> = {
+    hotels: 0,
+    weather: 1,
+    traffic: 2,
+    events: 3,
+    synthesize: 90,
+  };
+  if (step in fixed) return fixed[step];
+  if (step.startsWith("web_")) return 10 + (Number(step.slice(4)) || 0);
+  if (step.startsWith("page_")) return 20 + (Number(step.slice(5)) || 0);
+  return 100;
+}
+
 export function stepLabel(step: string): string {
   if (LABELS[step]) return LABELS[step];
   if (step.startsWith("page_")) return `正文抽取 ${step.slice(5)}`;

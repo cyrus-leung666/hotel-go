@@ -33,7 +33,6 @@ export default async function SharePage({
           <span className="share-label">只读分享</span>
         </header>
         <section className="failure-panel" role="alert">
-          <p className="eyebrow">SHARE UNAVAILABLE</p>
           <h2 className="display">暂时无法加载这张卡</h2>
           <p className="failure-message">
             研究服务可能未启动，或分享链接已失效。

@@ -22,6 +22,13 @@ const PRICE_LABELS: Record<PriceStatus, string> = {
   unavailable: "价格暂不可用",
 };
 
+const PRICE_CLASS: Record<PriceStatus, string> = {
+  live: styles.priceLive,
+  cached: styles.priceCached,
+  stale: styles.priceStale,
+  unavailable: styles.priceUnavailable,
+};
+
 const CONTEXT_LABELS: Record<string, string> = {
   weather: "天气",
   traffic: "交通",
@@ -55,6 +62,22 @@ function formatTime(value?: string | null): string {
     minute: "2-digit",
     hour12: false,
   });
+}
+
+function formatShortTime(value?: string | null): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date
+    .toLocaleString("zh-CN", {
+      timeZone: "Asia/Shanghai",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    })
+    .replaceAll("/", "-");
 }
 
 function safeHref(value?: string | null): string | null {
@@ -158,7 +181,6 @@ export default function DecisionCard({
       ) : null}
 
       <section className={styles.hero}>
-        <p className={styles.kicker}>{brief.city} · TRIP DECISION CARD</p>
         <TitleTag className={styles.title}>{brief.city} · 酒店决策卡</TitleTag>
         <p className={styles.heroSub}>
           {formatDate(brief.checkin)} — {formatDate(brief.checkout)} · {nights} 晚 ·{" "}
@@ -195,7 +217,7 @@ export default function DecisionCard({
 
       {card.recommendation?.summary || picks.length ? (
         <section className={styles.recommendation}>
-          <p className={styles.eyebrow}>总建议</p>
+          <p className={styles.recLabel}>总建议</p>
           {card.recommendation?.summary ? (
             <p>{card.recommendation.summary}</p>
           ) : null}
@@ -246,7 +268,7 @@ export default function DecisionCard({
                         <span className={styles.unit}>/晚</span>
                       </div>
                       <span
-                        className={`${styles.priceBadge} ${styles[`price${priceStatus}`]}`}
+                        className={`${styles.priceBadge} ${PRICE_CLASS[priceStatus]}`}
                       >
                         {PRICE_LABELS[priceStatus]}
                       </span>
@@ -316,7 +338,6 @@ export default function DecisionCard({
         <section className={styles.section}>
           <div className={styles.sectionHead}>
             <h2>为什么不是这些</h2>
-            <span>WHY NOT</span>
           </div>
           <div className={styles.whyNot}>
             <ul>
@@ -334,7 +355,6 @@ export default function DecisionCard({
       <section className={styles.section}>
         <div className={styles.sectionHead}>
           <h2>周边情况</h2>
-          <span>天气 · 交通 · 活动</span>
         </div>
         <div className={styles.contextGrid}>
           {CONTEXT_ORDER.map((key) => {
@@ -359,7 +379,6 @@ export default function DecisionCard({
         <section className={styles.section}>
           <div className={styles.sectionHead}>
             <h2>来源</h2>
-            <span>SOURCES</span>
           </div>
           <ul className={styles.sources}>
             {card.sources.map((source) => {
@@ -377,14 +396,13 @@ export default function DecisionCard({
                         rel="noopener noreferrer nofollow"
                       >
                         {source.title}
-                        <span aria-hidden="true"> ↗</span>
                       </a>
                     ) : (
                       source.title
                     )}
                   </span>
                   <span className={styles.sourceTime}>
-                    {formatTime(source.fetched_at)}
+                    {formatShortTime(source.fetched_at)}
                   </span>
                 </li>
               );

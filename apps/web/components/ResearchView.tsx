@@ -158,7 +158,6 @@ export default function ResearchView({ jobId }: { jobId: string }) {
       </header>
 
       <section className="research-intro">
-        <p className="eyebrow">RESEARCH</p>
         <h1 className="display research-title">
           {job?.status === "failed"
             ? "研究未完成"
@@ -189,7 +188,18 @@ export default function ResearchView({ jobId }: { jobId: string }) {
 
       {job ? (
         <>
-          <StepProgress steps={job.steps} events={events} status={job.status} />
+          {terminal ? (
+            <details className="steps-details">
+              <summary>研究过程 · {job.steps.length} 步</summary>
+              <StepProgress
+                steps={job.steps}
+                events={events}
+                status={job.status}
+              />
+            </details>
+          ) : (
+            <StepProgress steps={job.steps} events={events} status={job.status} />
+          )}
           {job.status === "failed" ? (
             <FailurePanel
               error={job.error || "研究失败"}

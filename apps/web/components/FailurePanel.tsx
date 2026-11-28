@@ -9,7 +9,6 @@ export default function FailurePanel({
 }) {
   return (
     <section className="failure-panel" role="alert">
-      <p className="eyebrow">RESEARCH FAILED</p>
       <h2 className="display">这次没有生成决策卡</h2>
       <p className="failure-message">{error}</p>
       {nextAction ? <p className="failure-next">{nextAction}</p> : null}
