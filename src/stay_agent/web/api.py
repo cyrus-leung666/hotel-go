@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import ValidationError
@@ -172,6 +173,19 @@ def create_app(
             status_code=exc.status_code, content=content, headers=exc.headers
         )
 
+    @app.exception_handler(RequestValidationError)
+    async def _request_error(
+        _request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "error": "invalid_request",
+                "message": str(exc),
+                "next_action": "检查请求体 JSON 后重试",
+            },
+        )
+
     @app.get("/api/config", response_model=ConfigResponse)
     def config(request: Request) -> ConfigResponse:
         state = request.app.state
@@ -238,9 +252,10 @@ def create_app(
         job_id: str,
         request: Request,
         last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
-    ) -> StreamingResponse:
+    ) -> Response:
         store: JobStore = request.app.state.store
-        if store.get(job_id) is None:
+        record = store.get(job_id)
+        if record is None:
             raise HTTPException(
                 status_code=404,
                 detail={
@@ -249,10 +264,19 @@ def create_app(
                     "next_action": "返回首页重新提交行程简报",
                 },
             )
-        try:
-            start = max(0, int(last_event_id or 0))
-        except ValueError:
-            start = 0
+        start = 0
+        if last_event_id is not None:
+            try:
+                start = max(0, int(last_event_id) + 1)
+            except ValueError:
+                start = 0
+        if (
+            last_event_id is not None
+            and record.status in TERMINAL_STATUSES
+            and start >= len(record.events)
+        ):
+            # EventSource treats 204 as "stop reconnecting".
+            return Response(status_code=204)
 
         async def generate():
             sent = start
@@ -329,6 +353,3 @@ def create_app(
         )
 
     return app
-
-
-app = create_app()

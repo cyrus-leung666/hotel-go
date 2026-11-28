@@ -69,7 +69,7 @@ Base URL（本地）：`http://127.0.0.1:8000`
 {"job_id": "job_...", "status": "queued"}
 ```
 
-`Location: /api/trips/{job_id}`。校验失败 400 `invalid_brief`；live 缺 key 400 `config`。
+`Location: /api/trips/{job_id}`。校验失败 400 `invalid_brief`；live 缺 key 400 `config`；请求体不是合法 JSON 时 400 `invalid_request`。`notes` 最长 500 字。
 
 ## GET /api/trips/{job_id}
 
@@ -91,7 +91,7 @@ Base URL（本地）：`http://127.0.0.1:8000`
 }
 ```
 
-状态：`queued | researching | ready | partial | failed`。
+状态：`queued | researching | ready | partial | failed`。卡按存储快照返回，读取历史卡不会重新执行“日期必须在未来”的请求校验。
 
 ## GET /api/trips/{job_id}/stream
 
@@ -104,7 +104,8 @@ data: {"type":"step_started","step":"hotels","id":0}
 ```
 
 - 事件：`research_started`、`step_started`、`step_finished`、`card_ready`、`research_failed`。
-- 支持 `Last-Event-ID` 续传；`ready/partial/failed` 且终态事件发出后关闭。
+- 支持 `Last-Event-ID` 续传：只发送该 ID **之后**的事件；`ready/partial/failed` 且终态事件发出后关闭。
+- 已完成 job 在客户端已收到全部事件后重连（带 `Last-Event-ID`）返回 `204`，EventSource 会停止重连。
 - 每 15 秒心跳 `: ping`；前端断开后回退 2 秒轮询 `GET /api/trips/{id}`。
 
 ## GET /api/share/{share_id}

@@ -22,7 +22,7 @@ class TripBrief(BaseModel):
     party: str = "独自"
     preferences: list[str] = Field(default_factory=list)
     origin: str | None = None
-    notes: str = ""
+    notes: str = Field(default="", max_length=500)
 
     @field_validator("city")
     @classmethod

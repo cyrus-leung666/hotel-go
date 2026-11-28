@@ -51,7 +51,7 @@ class Settings(BaseSettings):
 
     # Web MVP (FastAPI + Next.js).
     web_data_source: str = "replay"
-    web_snapshot_id: str = "product-2026-11-28"
+    web_snapshot: str = "product-2026-11-28"
     web_fake_llm: bool | None = None
     web_db_path: Path | None = None
     web_max_workers: int = 2

@@ -12,7 +12,11 @@ from stay_agent.web.store import JobStore
 def _settings(**overrides):
     values = {
         "web_data_source": "replay",
-        "web_snapshot_id": "product-2026-11-28",
+        "web_snapshot": "product-2026-11-28",
+        "serpapi_api_key": "",
+        "deepseek_api_key": "",
+        "bocha_api_key": "",
+        "amap_api_key": "",
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)
@@ -121,3 +125,75 @@ def test_live_mode_requires_keys(tmp_path):
         response = client.post("/api/trips/research", json=_brief())
         assert response.status_code == 400
         assert response.json()["error"] == "config"
+
+
+def test_malformed_json_returns_structured_error(tmp_path):
+    client, _ = _client(tmp_path)
+    with client:
+        response = client.post(
+            "/api/trips/research",
+            content="{nope",
+            headers={"content-type": "application/json"},
+        )
+        assert response.status_code == 400
+        assert response.json()["error"] == "invalid_request"
+
+
+def test_seed_example_share(tmp_path):
+    store = JobStore(tmp_path / "web.db")
+    app = create_app(settings=_settings(), store=store, seed_example=True)
+    client = TestClient(app)
+    with client:
+        share_id = client.get("/api/config").json()["example_share_id"]
+        assert share_id
+        share = client.get(f"/api/share/{share_id}")
+        assert share.status_code == 200
+        assert share.json()["card"]["share_id"] == share_id
+
+
+def test_sse_last_event_id_resumes_after_delivered(tmp_path):
+    client, store = _client(tmp_path)
+    job_id = store.create(_brief(), source="replay", snapshot="x")
+    store.append_event(job_id, {"type": "step_started", "step": "hotels"})
+    store.append_event(job_id, {"type": "card_ready", "share_id": "s_1"})
+    store.finish(
+        job_id,
+        status="ready",
+        steps=[],
+        card={"card_id": "c", "share_id": "s_1", "hotels": []},
+        share_id="s_1",
+        error=None,
+        next_action=None,
+    )
+
+    with client:
+        with client.stream(
+            "GET",
+            f"/api/trips/{job_id}/stream",
+            headers={"Last-Event-ID": "0"},
+        ) as response:
+            text = "".join(response.iter_text())
+
+    assert "id: 1" in text
+    assert "id: 0" not in text
+
+
+def test_sse_finished_job_returns_204_on_reconnect(tmp_path):
+    client, store = _client(tmp_path)
+    job_id = store.create(_brief(), source="replay", snapshot="x")
+    store.append_event(job_id, {"type": "card_ready", "share_id": "s_1"})
+    store.finish(
+        job_id,
+        status="ready",
+        steps=[],
+        card={"card_id": "c", "share_id": "s_1", "hotels": []},
+        share_id="s_1",
+        error=None,
+        next_action=None,
+    )
+
+    with client:
+        response = client.get(
+            f"/api/trips/{job_id}/stream", headers={"Last-Event-ID": "0"}
+        )
+        assert response.status_code == 204

@@ -4,7 +4,7 @@ from typing import Any, Callable, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..product.models import DecisionCard, TripBrief
+from ..product.models import CardHotel, TripBrief
 from ..product.pipeline import ResearchOutcome
 
 JobStatus = Literal["queued", "researching", "ready", "partial", "failed"]
@@ -17,6 +17,27 @@ SSEEventType = Literal[
     "card_ready",
     "research_failed",
 ]
+
+
+class DecisionCardRead(BaseModel):
+    """Stored card shape for responses.
+
+    ``brief`` stays a plain object: the request-time date-window rule in
+    ``TripBrief`` must not run when reading a historical card.
+    """
+
+    card_id: str
+    share_id: str
+    brief: dict[str, Any]
+    hotels: list[CardHotel]
+    why_not: list[dict[str, str]] = Field(default_factory=list)
+    context: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    recommendation: dict[str, Any] = Field(default_factory=dict)
+    sources: list[dict[str, Any]] = Field(default_factory=list)
+    disclaimer: str
+    generated_at: str
+    model: str
+    cost_cny: float = 0.0
 
 
 class ResearchServiceLike(Protocol):
@@ -67,7 +88,7 @@ class JobResponse(BaseModel):
     source: str
     snapshot: str | None = None
     steps: list[StepPayload] = Field(default_factory=list)
-    card: DecisionCard | None = None
+    card: DecisionCardRead | None = None
     share_id: str | None = None
     error: str | None = None
     next_action: str | None = None
@@ -76,7 +97,7 @@ class JobResponse(BaseModel):
 
 
 class ShareResponse(BaseModel):
-    card: DecisionCard
+    card: DecisionCardRead
     status: JobStatus
     generated_at: str | None = None
     model: str | None = None

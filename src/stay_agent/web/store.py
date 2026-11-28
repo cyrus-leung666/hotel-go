@@ -84,12 +84,34 @@ class JobStore:
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_web_jobs_share "
                 "ON web_jobs(share_id) WHERE share_id IS NOT NULL"
             )
-            # A restart cannot resume in-flight jobs; make the failure explicit.
-            conn.execute(
-                "UPDATE web_jobs SET status='failed', error=?, next_action=?, "
-                "updated_at=? WHERE status IN ('queued', 'researching')",
-                ("服务重启，请重新发起", "重新提交行程简报", now),
-            )
+            # A restart cannot resume in-flight jobs; make the failure explicit
+            # and append a terminal SSE event so clients stop waiting.
+            stale = conn.execute(
+                "SELECT id, events_json FROM web_jobs "
+                "WHERE status IN ('queued', 'researching')"
+            ).fetchall()
+            for row in stale:
+                events = _loads(row["events_json"], [])
+                events.append(
+                    {
+                        "type": "research_failed",
+                        "error": "服务重启，请重新发起",
+                        "next_action": "重新提交行程简报",
+                        "retryable": False,
+                        "id": len(events),
+                    }
+                )
+                conn.execute(
+                    "UPDATE web_jobs SET status='failed', error=?, next_action=?, "
+                    "events_json=?, updated_at=? WHERE id=?",
+                    (
+                        "服务重启，请重新发起",
+                        "重新提交行程简报",
+                        _dumps(events),
+                        now,
+                        row["id"],
+                    ),
+                )
 
     def create(
         self, brief: dict[str, Any], *, source: str, snapshot: str | None

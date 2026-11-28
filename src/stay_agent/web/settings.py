@@ -16,7 +16,7 @@ def web_settings(base: Settings | None = None) -> Settings:
         raise ValueError("STAY_WEB_DATA_SOURCE must be replay or live")
     settings.data_source = source
     if source == "replay":
-        settings.snapshot_id = settings.web_snapshot_id
+        settings.snapshot_id = settings.web_snapshot
         settings.fake_llm = True
     else:
         settings.snapshot_id = None

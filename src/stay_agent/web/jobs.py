@@ -71,7 +71,7 @@ class JobRunner:
             )
         except Exception as exc:  # noqa: BLE001 - surface as a failed job
             events.put(None)
-            writer.join(timeout=5)
+            writer.join()
             self._finish_failed(
                 job_id,
                 f"研究服务异常：{exc}",
@@ -80,7 +80,7 @@ class JobRunner:
             return
 
         events.put(None)
-        writer.join(timeout=5)
+        writer.join()
 
         if outcome.status not in TERMINAL_STATUSES:
             self._finish_failed(
@@ -96,6 +96,10 @@ class JobRunner:
             else None
         )
         share_id = outcome.card.share_id if outcome.card is not None else None
+        failed_step = next(
+            (step for step in reversed(outcome.steps) if step.status != "ok"),
+            None,
+        )
         self.store.finish(
             job_id,
             status=outcome.status,
@@ -118,9 +122,12 @@ class JobRunner:
                 if card is not None
                 else {
                     "type": "research_failed",
+                    "step": failed_step.step if failed_step is not None else None,
                     "error": outcome.error or "研究失败",
                     "next_action": outcome.next_action,
-                    "retryable": False,
+                    "retryable": (
+                        failed_step.retryable if failed_step is not None else False
+                    ),
                 }
             ),
         )

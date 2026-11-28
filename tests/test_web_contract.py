@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from stay_agent.config import Settings
+from stay_agent.product.models import TripBrief
 from stay_agent.web.contracts import (
     TERMINAL_STATUSES,
     ConfigResponse,
@@ -131,3 +134,47 @@ def test_web_settings_does_not_mutate_the_caller():
     assert base.snapshot_id is None
     assert web.data_source == "replay"
     assert web.snapshot_id == "product-2026-11-28"
+
+
+def test_job_response_reads_historical_cards():
+    result = _example_result()
+    result["card"]["brief"]["checkin"] = "2020-01-01"
+    result["card"]["brief"]["checkout"] = "2020-01-03"
+    payload = {
+        "job_id": "job_old",
+        "status": "ready",
+        "source": "replay",
+        "snapshot": "old",
+        "steps": [],
+        "card": result["card"],
+        "share_id": result["card"]["share_id"],
+        "error": None,
+        "next_action": None,
+        "created_at": "2020-01-01T00:00:00+00:00",
+        "updated_at": "2020-01-01T00:00:00+00:00",
+    }
+
+    job = JobResponse.model_validate(payload)
+
+    assert job.card is not None
+    assert job.card.brief["checkin"] == "2020-01-01"
+
+
+def test_notes_have_a_length_limit():
+    with pytest.raises(ValidationError):
+        TripBrief.model_validate(
+            {
+                "city": "上海",
+                "checkin": "2027-01-10",
+                "checkout": "2027-01-12",
+                "budget_per_night": 800,
+                "notes": "x" * 501,
+            },
+            context={"today": date(2027, 1, 1)},
+        )
+
+
+def test_web_snapshot_env_uses_stay_web_snapshot(monkeypatch):
+    monkeypatch.setenv("STAY_WEB_SNAPSHOT", "demo-shenzhen")
+
+    assert Settings().web_snapshot == "demo-shenzhen"

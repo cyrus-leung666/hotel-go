@@ -1,3 +1,5 @@
-from stay_agent.web.api import app
+from stay_agent.web.api import create_app
+
+app = create_app()
 
 __all__ = ["app"]

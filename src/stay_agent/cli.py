@@ -433,7 +433,13 @@ def web(
     """Run the product web API (FastAPI)."""
     import uvicorn
 
-    uvicorn.run("stay_agent.web.api:app", host=host, port=port, reload=reload)
+    uvicorn.run(
+        "stay_agent.web.api:create_app",
+        factory=True,
+        host=host,
+        port=port,
+        reload=reload,
+    )
 
 
 @app.command()

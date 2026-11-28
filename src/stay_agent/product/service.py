@@ -11,7 +11,7 @@ from .context import CityEvents, CityTraffic, CityWeather
 from .hotels import SerpApiGoogleHotels
 from .models import TripBrief
 from .pagefetch import ArticleFetcher
-from .pipeline import ResearchOutcome, run_research
+from .pipeline import ResearchOutcome, StepResult, run_research
 from .websearch import BochaSearch
 
 # Nominal provider budgets: timeout x attempts (+ backoff), kept below the
@@ -183,7 +183,7 @@ class ResearchService:
         *,
         on_event: Callable[[dict[str, Any]], None] | None = None,
     ) -> ResearchOutcome:
-        return run_research(
+        outcome = run_research(
             brief,
             hotels=self.hotels,
             weather=self.weather,
@@ -197,3 +197,24 @@ class ResearchService:
             max_pages=self.settings.product_max_pages,
             on_event=on_event,
         )
+        # Missing optional live providers are disabled in __init__; record the
+        # gap so a card with no web/traffic context is never reported ready.
+        missing: list[tuple[str, str]] = []
+        if self.settings.data_source == "live":
+            if self.traffic is None:
+                missing.append(("traffic", "STAY_AMAP_API_KEY"))
+            if self.websearch is None:
+                missing.append(("web_1", "STAY_BOCHA_API_KEY"))
+        if missing and outcome.status != "failed":
+            for step, key in missing:
+                outcome.steps.append(
+                    StepResult(
+                        step=step,
+                        status="skipped",
+                        error=f"{key} 未配置",
+                        retryable=False,
+                        next_action="配置该 key 后重试",
+                    )
+                )
+            outcome.status = "partial"
+        return outcome

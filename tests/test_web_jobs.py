@@ -98,3 +98,38 @@ def test_runner_maps_exception_to_failed(tmp_path):
     assert record.status == "failed"
     assert "missing key" in record.error
     assert record.events[-1]["type"] == "research_failed"
+
+
+class RetryFailService:
+    def __init__(self, settings):
+        pass
+
+    def research(self, brief, *, on_event=None):
+        return ResearchOutcome(
+            status="failed",
+            card=None,
+            steps=[
+                StepResult(
+                    step="hotels",
+                    status="failed",
+                    retryable=True,
+                    next_action="retry",
+                )
+            ],
+            error="timeout",
+            next_action="retry",
+        )
+
+
+def test_runner_preserves_retryable_terminal(tmp_path):
+    store = JobStore(tmp_path / "web.db")
+    runner = JobRunner(store, settings=None, service_factory=RetryFailService)
+    job_id = runner.submit(_brief(), source="replay", snapshot="x")
+
+    record = _wait(store, job_id)
+    runner.shutdown()
+
+    assert record.status == "failed"
+    assert record.events[-1]["type"] == "research_failed"
+    assert record.events[-1]["retryable"] is True
+    assert record.events[-1]["step"] == "hotels"

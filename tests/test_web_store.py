@@ -63,6 +63,7 @@ def test_restart_marks_running_jobs_failed(tmp_path):
     assert record.status == "failed"
     assert "重启" in record.error
     assert record.next_action
+    assert record.events[-1]["type"] == "research_failed"
 
 
 def test_seed_example_is_idempotent(tmp_path):
