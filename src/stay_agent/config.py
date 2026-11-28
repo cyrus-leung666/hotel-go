@@ -49,9 +49,23 @@ class Settings(BaseSettings):
     product_web_results: int = 6
     product_max_pages: int = 3
 
+    # Web MVP (FastAPI + Next.js).
+    web_data_source: str = "replay"
+    web_snapshot_id: str = "product-2026-11-28"
+    web_fake_llm: bool | None = None
+    web_db_path: Path | None = None
+    web_max_workers: int = 2
+    web_example_card: Path = Path("docs/examples/card-shanghai.json")
+    web_default_brief: Path = Path("briefs/shanghai.json")
+    web_cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+
     @property
     def database_path(self) -> Path:
         return self.db_path or (self.data_dir / "stay.db")
+
+    @property
+    def web_database_path(self) -> Path:
+        return self.web_db_path or (self.data_dir / "web.db")
 
     def ensure_dirs(self) -> None:
         for path in (self.data_dir, self.output_dir, self.trace_dir):

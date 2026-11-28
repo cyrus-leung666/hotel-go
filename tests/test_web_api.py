@@ -1,0 +1,123 @@
+from __future__ import annotations
+
+import time
+
+from fastapi.testclient import TestClient
+
+from stay_agent.config import Settings
+from stay_agent.web.api import create_app
+from stay_agent.web.store import JobStore
+
+
+def _settings(**overrides):
+    values = {
+        "web_data_source": "replay",
+        "web_snapshot_id": "product-2026-11-28",
+    }
+    values.update(overrides)
+    return Settings(_env_file=None, **values)
+
+
+def _brief():
+    return {
+        "city": "上海",
+        "checkin": "2026-12-05",
+        "checkout": "2026-12-07",
+        "budget_per_night": 800,
+        "party": "带老人",
+        "preferences": ["含早"],
+        "origin": "虹桥机场",
+    }
+
+
+def _client(tmp_path, **overrides):
+    store = JobStore(tmp_path / "web.db")
+    app = create_app(
+        settings=_settings(**overrides), store=store, seed_example=False
+    )
+    return TestClient(app), store
+
+
+def test_config_and_health(tmp_path):
+    client, _ = _client(tmp_path)
+    with client:
+        config = client.get("/api/config").json()
+        assert config["mode"] == "replay"
+        assert config["cities"] == ["上海", "广州", "深圳"]
+        assert config["defaults"]["city"] == "上海"
+        assert config["defaults"]["checkin"] == "2026-12-05"
+        assert client.get("/api/health").json()["status"] == "ok"
+
+
+def test_invalid_brief_returns_structured_error(tmp_path):
+    client, _ = _client(tmp_path)
+    with client:
+        response = client.post("/api/trips/research", json={"city": "北京"})
+        assert response.status_code == 400
+        body = response.json()
+        assert body["error"] == "invalid_brief"
+        assert body["next_action"]
+
+
+def test_replay_job_completes_and_share_works(tmp_path):
+    client, store = _client(tmp_path)
+    with client:
+        response = client.post("/api/trips/research", json=_brief())
+        assert response.status_code == 202
+        assert response.headers["location"].startswith("/api/trips/")
+        job_id = response.json()["job_id"]
+
+        deadline = time.time() + 15
+        record = None
+        while time.time() < deadline:
+            record = store.get(job_id)
+            if record.status in ("ready", "partial", "failed"):
+                break
+            time.sleep(0.05)
+        assert record is not None and record.status in ("ready", "partial")
+        assert record.card and record.card["hotels"]
+
+        share = client.get(f"/api/share/{record.share_id}")
+        assert share.status_code == 200
+        assert share.json()["card"]["share_id"] == record.share_id
+
+        job = client.get(f"/api/trips/{job_id}")
+        assert job.status_code == 200
+        assert job.json()["card"]["hotels"]
+
+
+def test_sse_replays_finished_job_events(tmp_path):
+    client, store = _client(tmp_path)
+    job_id = store.create(_brief(), source="replay", snapshot="product-2026-11-28")
+    store.finish(
+        job_id,
+        status="ready",
+        steps=[],
+        card={"card_id": "card_1", "share_id": "s_1", "hotels": []},
+        share_id="s_1",
+        error=None,
+        next_action=None,
+    )
+    store.append_event(job_id, {"type": "card_ready", "share_id": "s_1"})
+
+    with client:
+        with client.stream("GET", f"/api/trips/{job_id}/stream") as response:
+            text = "".join(response.iter_text())
+
+    assert "event: card_ready" in text
+    assert "id: 0" in text
+
+
+def test_share_and_job_not_found(tmp_path):
+    client, _ = _client(tmp_path)
+    with client:
+        assert client.get("/api/share/nope").status_code == 404
+        assert client.get("/api/trips/nope").status_code == 404
+
+
+def test_live_mode_requires_keys(tmp_path):
+    client, _ = _client(tmp_path, web_data_source="live", web_fake_llm=False)
+    with client:
+        response = client.post("/api/trips/research", json=_brief())
+        assert response.status_code == 400
+        assert response.json()["error"] == "config"

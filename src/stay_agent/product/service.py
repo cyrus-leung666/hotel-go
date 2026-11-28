@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from typing import Any, Callable
 
 from ..config import Settings
 from ..llm import DeepSeekClient
@@ -176,7 +177,12 @@ class ResearchService:
             )
         )
 
-    def research(self, brief: TripBrief) -> ResearchOutcome:
+    def research(
+        self,
+        brief: TripBrief,
+        *,
+        on_event: Callable[[dict[str, Any]], None] | None = None,
+    ) -> ResearchOutcome:
         return run_research(
             brief,
             hotels=self.hotels,
@@ -189,4 +195,5 @@ class ResearchService:
             model=self.settings.model if self.llm is not None else "scripted",
             web_results_limit=self.settings.product_web_results,
             max_pages=self.settings.product_max_pages,
+            on_event=on_event,
         )

@@ -196,6 +196,7 @@ def _call(
     the service is wired.
     """
     started = time.perf_counter()
+    _emit(on_event, {"type": "step_started", "step": step})
     box: dict[str, Any] = {}
     finished = threading.Event()
 

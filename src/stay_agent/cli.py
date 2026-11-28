@@ -424,6 +424,18 @@ def render(
     typer.echo(f"wrote: {path}")
 
 
+@app.command("web")
+def web(
+    host: str = typer.Option("127.0.0.1", "--host"),
+    port: int = typer.Option(8000, "--port"),
+    reload: bool = typer.Option(False, "--reload"),
+) -> None:
+    """Run the product web API (FastAPI)."""
+    import uvicorn
+
+    uvicorn.run("stay_agent.web.api:app", host=host, port=port, reload=reload)
+
+
 @app.command()
 def serve(
     host: str = typer.Option("127.0.0.1", "--host"),

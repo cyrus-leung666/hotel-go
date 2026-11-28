@@ -1,4 +1,4 @@
-.PHONY: install seed run eval report gate serve test eval-replay record-demo record-live eval-live-replay
+.PHONY: install seed run eval report gate serve web-api web-test test eval-replay record-demo record-live eval-live-replay
 
 SNAPSHOT ?= real-2026-11-25
 
@@ -26,6 +26,12 @@ gate:
 
 serve:
 	.venv/bin/stay-agent serve --host 127.0.0.1 --port 8000
+
+web-api:
+	.venv/bin/stay-agent web --host 127.0.0.1 --port 8000
+
+web-test:
+	.venv/bin/pytest
 
 test:
 	.venv/bin/pytest

@@ -1,0 +1,16 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      - STAY_WEB_DATA_SOURCE=${STAY_WEB_DATA_SOURCE:-replay}
+      - STAY_WEB_SNAPSHOT=${STAY_WEB_SNAPSHOT:-product-2026-11-28}
+      - STAY_DEEPSEEK_API_KEY=${STAY_DEEPSEEK_API_KEY:-}
+      - STAY_SERPAPI_API_KEY=${STAY_SERPAPI_API_KEY:-}
+      - STAY_BOCHA_API_KEY=${STAY_BOCHA_API_KEY:-}
+      - STAY_AMAP_API_KEY=${STAY_AMAP_API_KEY:-}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data

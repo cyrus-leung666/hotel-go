@@ -495,3 +495,24 @@ def test_optional_steps_reserve_budget_for_synthesis():
     assert outcome.card is not None
     assert outcome.card.model == "scripted"
     assert outcome.status == "partial"
+
+
+def test_call_emits_step_started_before_finished():
+    events = []
+    result, value = _call("demo", lambda: 7, 2, events.append)
+
+    assert result.status == "ok"
+    assert value == 7
+    assert [event["type"] for event in events] == ["step_started", "step_finished"]
+
+
+def test_run_research_emits_step_started():
+    events = []
+    outcome = run_research(
+        _brief(),
+        hotels=FakeHotels([_offer("a", 400)]),
+        on_event=events.append,
+    )
+
+    assert outcome.status == "ready"
+    assert any(event["type"] == "step_started" for event in events)
