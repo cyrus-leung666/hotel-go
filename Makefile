@@ -1,4 +1,4 @@
-.PHONY: install seed run eval report gate serve web-api web-test test eval-replay record-demo record-live eval-live-replay
+.PHONY: install seed run eval report gate serve web-api web-ui web-build web-test test eval-replay record-demo record-live eval-live-replay
 
 SNAPSHOT ?= real-2026-11-25
 
@@ -30,8 +30,15 @@ serve:
 web-api:
 	.venv/bin/stay-agent web --host 127.0.0.1 --port 8000
 
+web-ui:
+	cd apps/web && npm run dev
+
+web-build:
+	cd apps/web && npm run build
+
 web-test:
 	.venv/bin/pytest
+	cd apps/web && npm run build
 
 test:
 	.venv/bin/pytest

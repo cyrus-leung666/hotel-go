@@ -5,8 +5,7 @@ WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY src ./src
 COPY data ./data
-COPY scenarios ./scenarios
-COPY docs ./docs
+COPY docs/examples ./docs/examples
 COPY briefs ./briefs
 
 RUN pip install --no-cache-dir . && mkdir -p data

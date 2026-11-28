@@ -150,6 +150,27 @@ cp .env.example .env
 
 ---
 
+## 网页版（本地）
+
+产品网页版由 FastAPI（`apps/api`）+ Next.js（`apps/web`）组成；默认 replay 演示，不需要任何 key。
+
+```bash
+# 终端 1：研究 API（默认 http://127.0.0.1:8000）
+make web-api
+
+# 终端 2：Web 前端（首次先 cd apps/web && npm install）
+make web-ui
+# 打开 http://localhost:3000
+```
+
+- `/`：行程简报表单；`/research/{job_id}`：SSE 进度 + 决策卡；`/s/{share_id}`：只读分享页。
+- 默认 `STAY_WEB_DATA_SOURCE=replay`，日期固定为 `product-2026-11-28` 快照区间；切 live 需配置 `.env` 中的 SerpApi/DeepSeek（博查/高德可选）。
+- API 契约与字段说明见 [`docs/web-api.md`](docs/web-api.md)。
+- Docker：`docker compose -f docker-compose.web.yml up --build`（需要当前用户加入 `docker` 组）；网页在 `:3000`，API 在 `:8000`。
+- 本地截图：[首页](docs/web/home.png)、[研究结果](docs/web/research.png)、[分享页](docs/web/share.png)。
+
+---
+
 ## 如何描述你的行程
 
 把行程写成一个 JSON 文件（可参考 `briefs/` 下的三城示例）：

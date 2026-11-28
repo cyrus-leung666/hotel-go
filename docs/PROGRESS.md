@@ -1,9 +1,9 @@
 # stay-agent 进度快照
 
 - 时间：2026-11-29（CST）
-- 分支：`feat/card-example`
-- HEAD：`980f56d`（决策卡 HTML 渲染器 + `stay-agent render` CLI）；示例文档提交见 git log
-- 测试：`295 passed`
+- 分支：`feat/stay-web-mvp`
+- HEAD：`7f7233d`（Web API + review 修复）；Next.js 网页版提交见 git log
+- 测试：`326 passed`
 
 ## 已完成
 
@@ -90,3 +90,14 @@
 - 全量 **295 tests passed**（新增 8 个渲染器/CLI 测试）。
 - 截图用 Windows Edge headless（600px 窗口、2x DPR）+ Pillow 裁底；Chromium 会把小于约 500px 的窗口钳到更宽，故未使用 390px 窗口。
 - 本轮 live 天气通过临时 DNS 映射取得（WSL 的 Clash fake-ip 拦截 Open-Meteo），卡片数据为真实 provider 值；仓库运行时逻辑未改。
+
+## 2026-11-29 网页版 MVP（本地）
+
+- 新增 `src/stay_agent/web/`：`JobStore`（SQLite WAL）、`JobRunner`（线程池 + 事件 writer）、`contracts.py`（Pydantic/SSE 契约）、`api.py`（config/research/job/SSE/share/health）。
+- 新增 `apps/web`（Next.js 16 App Router + TS + Tailwind 4）：首页行程表单、`/research/{jobId}` SSE 进度、决策卡、`/s/{shareId}` 只读分享页。
+- API 契约文档 `docs/web-api.md`；真实示例卡 seed 进 `web_jobs`，首页可直接打开分享页。
+- 默认 replay（`product-2026-11-28` + 模板卡，零成本）；live 可切真实 provider；Docker 配置 `docker-compose.web.yml` + `apps/api|web/Dockerfile`。
+- 独立 review agent 复核 12 项发现并修复：历史卡读取 500、SSE Last-Event-ID/重连、`STAY_WEB_SNAPSHOT`、重启终态事件、writer join 顺序、live 缺省来源 partial、422 契约、retryable 透传、懒加载 app、输入上限、Docker context。
+- 验证：**326 tests passed**；`apps/web` 生产构建通过；本地 replay 端到端（表单 API → job ready → share 200 → SSE card_ready）通过；桌面/移动截图 `docs/web/`。
+- Docker 未实机起栈：当前 WSL 用户不在 `docker` 组；文件已交付并 `docker compose config` 校验。
+- **按用户要求未 push 远程；等用户看效果后再决定。**
