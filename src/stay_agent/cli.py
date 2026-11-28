@@ -26,6 +26,7 @@ from .gate import write_gate_markdown
 from .judge import LLMJudge, PairwiseJudge
 from .llm import DeepSeekClient, ScriptedLLM
 from .product.models import TripBrief
+from .product.render import render_card_html
 from .product.service import ResearchService, snapshot_as_of
 from .report import load_report, write_markdown
 from .runner import run_suite
@@ -398,6 +399,29 @@ def research(
         typer.echo(text)
     if outcome.status == "failed":
         raise typer.Exit(code=1)
+
+
+@app.command("render")
+def render(
+    card: str = typer.Option(..., "--card", help="research result or decision card JSON"),
+    out: str = typer.Option(..., "--out", help="write HTML here"),
+    base_url: str = typer.Option(None, "--base-url", help="prefix for relative /go links"),
+) -> None:
+    """Render a decision card JSON as a self-contained HTML page."""
+    try:
+        payload = json.loads(Path(card).read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise typer.BadParameter(f"cannot read card {card!r}: {exc}") from exc
+    except json.JSONDecodeError as exc:
+        raise typer.BadParameter(f"invalid card JSON: {exc}") from exc
+    try:
+        html_text = render_card_html(payload, base_url=base_url)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    path = Path(out)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(html_text, encoding="utf-8")
+    typer.echo(f"wrote: {path}")
 
 
 @app.command()
