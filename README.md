@@ -70,6 +70,21 @@ stay-agent 把这些步骤合并成一次研究，最终只给你一张卡：**�
 
 ---
 
+## 效果示例
+
+![stay-agent 决策卡示例](docs/examples/card-shanghai.png)
+
+真实 live 运行（2026-11-29，上海，`deepseek-flash`，约 ¥0.014）生成的决策卡。`status=partial` 表示正文抽取只成功 2/3 篇（可选来源缺失），卡片仍可用；完整页面见 [`docs/examples/card-shanghai.html`](docs/examples/card-shanghai.html)。
+
+静态示例不提供预订跳转；部署后 `/go/...` 会记录点击并跳转。重新生成：
+
+```bash
+stay-agent research --brief briefs/shanghai.json --real --source live --out reports/card.json
+stay-agent render --card reports/card.json --out docs/examples/card-shanghai.html
+```
+
+---
+
 ## 快速开始
 
 ### 环境要求
@@ -205,7 +220,7 @@ cp .env.example .env
 
 - 仓库内置近期三城快照；同一份简报可通过 `--source replay` 离线复现；
 - 内部回归覆盖公开场景与隐藏场景，包含工具调用、参数约束、价格来源、无副作用等断言；
-- 发布前运行全量测试（当前 **287 项**）与快照回放，防止版本退化。
+- 发布前运行全量测试（当前 **295 项**）与快照回放，防止版本退化。
 
 ---
 

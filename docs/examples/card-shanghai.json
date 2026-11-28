@@ -1,0 +1,329 @@
+{
+  "status": "partial",
+  "source": "live",
+  "snapshot": null,
+  "card": {
+    "card_id": "card_fa7df28f7263",
+    "share_id": "s_bf2ffdbe10",
+    "brief": {
+      "city": "上海",
+      "checkin": "2026-12-05",
+      "checkout": "2026-12-07",
+      "budget_per_night": 800.0,
+      "party": "带老人",
+      "preferences": [
+        "安静",
+        "含早",
+        "近地铁"
+      ],
+      "origin": "虹桥机场",
+      "notes": "想去外滩和武康路"
+    },
+    "hotels": [
+      {
+        "hotel_id": "ChkIgpqogsy_55cIGg0vZy8xMWZrMXNidmMzEAE",
+        "name": "Ji Hotel",
+        "area": "",
+        "rating": 4.3,
+        "review_count": 88,
+        "price_cny": 394.0,
+        "price_status": "live",
+        "fetched_at": "2026-11-28T16:41:03+00:00",
+        "price_source": "serpapi-google-hotels",
+        "distance_to_anchor_km": 1.3,
+        "anchor": "上海市中心",
+        "breakfast": true,
+        "cancelable": null,
+        "reasons": [
+          "含早，预算内可留出交通费用",
+          "市中心位置，去外滩和武康路都方便",
+          "评分稳定，适合家庭短住"
+        ],
+        "tradeoffs": [
+          "评论数较少，需留意房型差异",
+          "安静程度需入住时确认"
+        ],
+        "evidence_ids": [
+          "src_hotel"
+        ],
+        "booking_url": "/go/card_fa7df28f7263/ChkIgpqogsy_55cIGg0vZy8xMWZrMXNidmMzEAE"
+      },
+      {
+        "hotel_id": "ChgI4LWoo6PLttmnARoLL2cvMXRnbnBubl8QAQ",
+        "name": "上海外滩浦华大酒店",
+        "area": "",
+        "rating": 4.5,
+        "review_count": 166,
+        "price_cny": 699.0,
+        "price_status": "live",
+        "fetched_at": "2026-11-28T16:41:03+00:00",
+        "price_source": "serpapi-google-hotels",
+        "distance_to_anchor_km": 3.62,
+        "anchor": "上海市中心",
+        "breakfast": true,
+        "cancelable": null,
+        "reasons": [
+          "含早且评分较高，适合带老人出行",
+          "近外滩，方便游览核心景点",
+          "市中心位置，往返武康路较便利"
+        ],
+        "tradeoffs": [
+          "距地铁站步行距离需再确认",
+          "临街房型可能不够安静"
+        ],
+        "evidence_ids": [
+          "src_hotel",
+          "web-fff0ce2e4fc5"
+        ],
+        "booking_url": "/go/card_fa7df28f7263/ChgI4LWoo6PLttmnARoLL2cvMXRnbnBubl8QAQ"
+      },
+      {
+        "hotel_id": "ChgIiseavNmb7-wUGgwvZy8xMV93cDU3dHYQAQ",
+        "name": "上海帝盛酒店",
+        "area": "",
+        "rating": 4.4,
+        "review_count": 338,
+        "price_cny": 422.0,
+        "price_status": "live",
+        "fetched_at": "2026-11-28T16:41:03+00:00",
+        "price_source": "serpapi-google-hotels",
+        "distance_to_anchor_km": 7.63,
+        "anchor": "上海市中心",
+        "breakfast": true,
+        "cancelable": null,
+        "reasons": [
+          "含早且评分较高，带老人较省心",
+          "评论数较多，服务稳定性有参考",
+          "预算内可兼顾舒适度"
+        ],
+        "tradeoffs": [
+          "距市中心景点稍远，通勤时间增加",
+          "近地铁情况需再核实"
+        ],
+        "evidence_ids": [
+          "src_hotel"
+        ],
+        "booking_url": "/go/card_fa7df28f7263/ChgIiseavNmb7-wUGgwvZy8xMV93cDU3dHYQAQ"
+      }
+    ],
+    "why_not": [
+      {
+        "name": "Riverdale Residence Xintiandi Shanghai",
+        "reason": "不含早，带老人需另找早餐"
+      },
+      {
+        "name": "上海宝华万豪酒店",
+        "reason": "价格超出预算上限"
+      }
+    ],
+    "context": {
+      "weather": {
+        "summary": "阴，17–30°C",
+        "source_id": "src_weather",
+        "source": "open-meteo",
+        "fetched_at": "2026-11-28T16:41:04+00:00"
+      },
+      "traffic": {
+        "summary": "虹桥机场→上海市中心 约 29 分钟",
+        "source_id": "src_traffic",
+        "source": "amap",
+        "fetched_at": "2026-11-28T16:41:03+00:00"
+      },
+      "events": {
+        "summary": "同期有 2 场活动",
+        "source_id": "src_events",
+        "source": "serpapi-google-events",
+        "fetched_at": "2026-11-28T16:41:05+00:00"
+      }
+    },
+    "recommendation": {
+      "budget_pick": "ChkIgpqogsy_55cIGg0vZy8xMWZrMXNidmMzEAE",
+      "location_pick": "ChkIgpqogsy_55cIGg0vZy8xMWZrMXNidmMzEAE",
+      "summary": "优先选含早、近外滩且评分较高的上海外滩浦华大酒店，兼顾老人出行与景点游览。"
+    },
+    "sources": [
+      {
+        "id": "src_hotel",
+        "kind": "hotel",
+        "title": "SerpApi Google Hotels",
+        "url": "http://www.sunrisesha.com/",
+        "fetched_at": "2026-11-28T16:41:03+00:00"
+      },
+      {
+        "id": "web-fff0ce2e4fc5",
+        "kind": "web",
+        "title": "十二月份的上海真心玩不过来啊 - 上海游记攻略【携程攻略】",
+        "url": "https://you.ctrip.com/travels/shanghai2/4120257.html",
+        "fetched_at": "2026-11-28T16:41:05+00:00"
+      },
+      {
+        "id": "web-14146ae9fe8b",
+        "kind": "web",
+        "title": "12月上海避寒旅行攻略.docx - 淘豆网",
+        "url": "https://m.taodocs.com/p-1207489360.html",
+        "fetched_at": "2026-11-28T16:41:05+00:00"
+      },
+      {
+        "id": "web-a4b45cf41537",
+        "kind": "web",
+        "title": "上海旅游_12-2月上海旅游线路报价_上海旅游线路预定_途牛",
+        "url": "https://www.tuniu.com/g2500/whole-wzhi-0/26",
+        "fetched_at": "2026-11-28T16:41:05+00:00"
+      },
+      {
+        "id": "web-6ce976338517",
+        "kind": "web",
+        "title": "上海旅游_12-2月上海旅游线路报价_上海旅游线路预定_途牛",
+        "url": "https://www.tuniu.com/g2500/whole-yt-0/10",
+        "fetched_at": "2026-11-28T16:41:05+00:00"
+      },
+      {
+        "id": "web-28bdde975b49",
+        "kind": "web",
+        "title": "上海年会场地推荐｜吐血整理    年会好去处",
+        "url": "https://m.douyin.com/share/note/7429909657927306535",
+        "fetched_at": "2026-11-28T16:41:05+00:00"
+      },
+      {
+        "id": "web-207c0beba2de",
+        "kind": "web",
+        "title": "上海酒店优惠精选，预订享受住2付1、住3付2等专属优惠",
+        "url": "https://m.sohu.com/a/745690217_121124427/?pvid=000115_3w_a",
+        "fetched_at": "2026-11-28T16:41:05+00:00"
+      },
+      {
+        "id": "src_weather",
+        "kind": "weather",
+        "title": "open-meteo",
+        "url": "",
+        "fetched_at": "2026-11-28T16:41:04+00:00"
+      },
+      {
+        "id": "src_traffic",
+        "kind": "traffic",
+        "title": "amap",
+        "url": "",
+        "fetched_at": "2026-11-28T16:41:03+00:00"
+      },
+      {
+        "id": "src_events",
+        "kind": "events",
+        "title": "serpapi-google-events",
+        "url": "",
+        "fetched_at": "2026-11-28T16:41:05+00:00"
+      }
+    ],
+    "disclaimer": "价格与库存以预订页为准；通过本页链接预订，我们可能获得佣金，不影响你的价格。",
+    "generated_at": "2026-11-28T16:41:10+00:00",
+    "model": "deepseek-flash",
+    "cost_cny": 0.01353
+  },
+  "steps": [
+    {
+      "step": "hotels",
+      "status": "ok",
+      "latency_ms": 3857,
+      "error": "",
+      "retryable": false,
+      "next_action": null
+    },
+    {
+      "step": "weather",
+      "status": "ok",
+      "latency_ms": 886,
+      "error": "",
+      "retryable": false,
+      "next_action": null
+    },
+    {
+      "step": "traffic",
+      "status": "ok",
+      "latency_ms": 235,
+      "error": "",
+      "retryable": false,
+      "next_action": null
+    },
+    {
+      "step": "events",
+      "status": "ok",
+      "latency_ms": 2230,
+      "error": "",
+      "retryable": false,
+      "next_action": null
+    },
+    {
+      "step": "web_1",
+      "status": "ok",
+      "latency_ms": 378,
+      "error": "",
+      "retryable": false,
+      "next_action": null
+    },
+    {
+      "step": "web_2",
+      "status": "ok",
+      "latency_ms": 396,
+      "error": "",
+      "retryable": false,
+      "next_action": null
+    },
+    {
+      "step": "page_1",
+      "status": "ok",
+      "latency_ms": 482,
+      "error": "",
+      "retryable": false,
+      "next_action": null
+    },
+    {
+      "step": "page_2",
+      "status": "ok",
+      "latency_ms": 77,
+      "error": "",
+      "retryable": false,
+      "next_action": null
+    },
+    {
+      "step": "page_3",
+      "status": "failed",
+      "latency_ms": 138,
+      "error": "no article text extracted",
+      "retryable": true,
+      "next_action": "稍后重试该步骤或跳过"
+    },
+    {
+      "step": "page_4",
+      "status": "failed",
+      "latency_ms": 138,
+      "error": "no article text extracted",
+      "retryable": true,
+      "next_action": "稍后重试该步骤或跳过"
+    },
+    {
+      "step": "page_5",
+      "status": "failed",
+      "latency_ms": 3,
+      "error": "blocked private address: m.douyin.com",
+      "retryable": true,
+      "next_action": "稍后重试该步骤或跳过"
+    },
+    {
+      "step": "page_6",
+      "status": "failed",
+      "latency_ms": 2023,
+      "error": "page fetch failed: _ssl.c:983: The handshake operation timed out",
+      "retryable": true,
+      "next_action": "稍后重试该步骤或跳过"
+    },
+    {
+      "step": "synthesize",
+      "status": "ok",
+      "latency_ms": 3525,
+      "error": "",
+      "retryable": false,
+      "next_action": null
+    }
+  ],
+  "error": null,
+  "next_action": null
+}

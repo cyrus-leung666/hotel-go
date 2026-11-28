@@ -1,9 +1,9 @@
 # stay-agent 进度快照
 
-- 时间：2026-11-28（CST）
-- 分支：`feat/stay-product-mvp`
-- HEAD：`6ec2391`（产品 MVP 第 1 周 Task 0–11 + 网页快照 + 真实 LLM 冒烟 + 正文候选回退/凑满即 ready）
-- 测试：`287 passed`
+- 时间：2026-11-29（CST）
+- 分支：`feat/card-example`
+- HEAD：`980f56d`（决策卡 HTML 渲染器 + `stay-agent render` CLI）；示例文档提交见 git log
+- 测试：`295 passed`
 
 ## 已完成
 
@@ -81,3 +81,12 @@
 - 正文抽取改为 best-effort：按去重后的网页候选依次尝试，凑满 `max_pages` 篇成功即停止；凑满时个别反爬/JS 候选失败不再降级整体状态（仍记入 `steps`），未凑满才为 `partial`。
 - 约束：本机 DNS 经代理返回 `198.18.0.0/15` fake-ip（保留地址），正文抓取按设计拒绝私网/保留地址；需在 Clash Verge 的 `fake-ip-filter` 中为需要抓取的域名放行真实 DNS，部署需真实出口或直连 DNS。简报日期为 2026-12-05~07（Open-Meteo 预报只有约 15 天窗口）；provider 超时是名义预算（硬上限由流水线步骤超时兜底）；`on_event` 必须非阻塞（API/SSE 层应入队）。
 - 未做（下一计划）：FastAPI `/api/trips/*` + SSE、Next.js 前端、缓存/配额、联盟跳转、部署。
+
+## 2026-11-29 决策卡 HTML 示例
+
+- 新增 `product/render.py`：决策卡 JSON → 单文件 HTML（内联 CSS、无外部资源、HTML 转义、URL 白名单；相对 `/go/...` 在静态示例中降级为不可点击）。
+- 新增 CLI `stay-agent render --card <json> --out <html> [--base-url ...]`。
+- 真实上海 live 卡（`status=partial`，正文 2/3）生成 `docs/examples/card-shanghai.{json,html,png}`；README 新增「效果示例」。
+- 全量 **295 tests passed**（新增 8 个渲染器/CLI 测试）。
+- 截图用 Windows Edge headless（600px 窗口、2x DPR）+ Pillow 裁底；Chromium 会把小于约 500px 的窗口钳到更宽，故未使用 390px 窗口。
+- 本轮 live 天气通过临时 DNS 映射取得（WSL 的 Clash fake-ip 拦截 Open-Meteo），卡片数据为真实 provider 值；仓库运行时逻辑未改。
