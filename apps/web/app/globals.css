@@ -709,3 +709,46 @@ textarea {
   text-underline-offset: 2px;
   cursor: pointer;
 }
+
+/* Date field: select-all text input + native calendar picker */
+.date-field {
+  position: relative;
+}
+
+.date-field > input[type="text"] {
+  padding-right: 38px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+}
+
+.date-picker-btn {
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.date-picker-btn:hover {
+  color: var(--ink);
+}
+
+.date-picker-native {
+  position: absolute !important;
+  left: 0;
+  bottom: 0;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  opacity: 0;
+  pointer-events: none;
+}

@@ -99,6 +99,6 @@
 - 默认 replay（`product-2026-11-28` + 模板卡，零成本）；live 可切真实 provider；Docker 配置 `docker-compose.web.yml` + `apps/api|web/Dockerfile`。
 - 独立 review agent 复核 12 项发现并修复：历史卡读取 500、SSE Last-Event-ID/重连、`STAY_WEB_SNAPSHOT`、重启终态事件、writer join 顺序、live 缺省来源 partial、422 契约、retryable 透传、懒加载 app、输入上限、Docker context。
 - 验证：**326 tests passed**；`apps/web` 生产构建通过；本地 replay 端到端（表单 API → job ready → share 200 → SSE card_ready）通过；桌面/移动截图 `docs/web/`。
-- 2026-11-29 日期选择修复：表单日期可编辑（`min=今天`、退房晚于入住、最多 60 天）；replay 快照只覆盖固定日期，新增「演示快照 / 实时数据」切换与 `POST /api/trips/research?source=replay|live`；config 增加 `live_available` / `replay_dates`。全量 **329 tests passed**，Docker 重建并起栈通过。
+- 2026-11-29 日期选择修复：表单日期可编辑（`min=今天`、退房晚于入住、最多 60 天）；replay 快照只覆盖固定日期，新增「演示快照 / 实时数据」切换与 `POST /api/trips/research?source=replay|live`；config 增加 `live_available` / `replay_dates`。日期输入改为自定义文本框 + `YYYY-MM-DD` 数字掩码，聚焦/点击全选，保留日历按钮（CDP 实测选区 0–10、`20261205` → `2026-12-05`）。全量 **329 tests passed**，Docker 重建并起栈通过。
 - Docker 已实机验证：`docker compose -f docker-compose.web.yml build` 与 `up -d` 成功；api `:8000` + web `:3000`，Windows 侧可访问；replay 端到端（config → POST → 轮询 → SSE → share）通过。WSL `sudo` 被禁用，用 `wsl -d Ubuntu-24.04 -u root usermod -aG docker liangweihua` 加组。
 - **按用户要求未 push 远程；等用户看效果后再决定。**

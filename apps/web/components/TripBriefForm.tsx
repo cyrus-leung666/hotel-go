@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 
+import DateField from "@/components/DateField";
 import { ApiError, getConfig, startResearch } from "@/lib/api";
 import type { ConfigResponse, TripBrief } from "@/lib/types";
 
@@ -29,12 +30,16 @@ function addDays(iso: string, days: number): string {
   )}`;
 }
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
 function validateDates(
   form: TripBrief,
   today: string,
   maxDate: string,
 ): string | null {
-  if (!form.checkin || !form.checkout) return "请选择入住和退房日期。";
+  if (!ISO_DATE.test(form.checkin) || !ISO_DATE.test(form.checkout)) {
+    return "请选择完整的入住和退房日期（YYYY-MM-DD）。";
+  }
   if (form.checkin < today) return "入住日期不能早于今天。";
   if (form.checkout <= form.checkin) return "退房日期必须晚于入住日期。";
   if (form.checkout > maxDate) return `日期需在 ${MAX_LEAD_DAYS} 天内。`;
@@ -216,7 +221,9 @@ export default function TripBriefForm() {
       86400000,
   );
   const nights = Number.isFinite(nightsRaw) ? Math.max(0, nightsRaw) : 0;
-  const checkoutMin = form.checkin ? addDays(form.checkin, 1) : addDays(today, 1);
+  const checkoutMin = ISO_DATE.test(form.checkin)
+    ? addDays(form.checkin, 1)
+    : addDays(today, 1);
 
   return (
     <aside className="form-card">
@@ -278,22 +285,22 @@ export default function TripBriefForm() {
         <div className="field-row">
           <label className="field">
             <span>入住</span>
-            <input
-              type="date"
+            <DateField
+              label="入住"
               value={form.checkin}
               min={today}
               max={maxDate}
-              onChange={(event) => changeCheckin(event.target.value)}
+              onChange={changeCheckin}
             />
           </label>
           <label className="field">
             <span>退房</span>
-            <input
-              type="date"
+            <DateField
+              label="退房"
               value={form.checkout}
               min={checkoutMin}
               max={maxDate}
-              onChange={(event) => update({ checkout: event.target.value })}
+              onChange={(value) => update({ checkout: value })}
             />
           </label>
         </div>
