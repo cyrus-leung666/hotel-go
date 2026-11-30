@@ -25,15 +25,20 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import sqlite3
 import threading
+import time
 import unicodedata
+import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
-from ..sources.base import canonical_json
+from ..sources.base import SourceError, canonical_json
+from .quota import QuotaDecision
 
 CACHE_NAMESPACE = "stay-agent.provider-cache"
 CACHE_SCHEMA_VERSION = 1
@@ -148,6 +153,24 @@ class CacheHit:
     created_at: str
     expires_at: str
     stale_until: str
+
+
+class CacheError(SourceError):
+    """Cache/single-flight failure."""
+
+
+class CacheWaitTimeout(CacheError):
+    """Another worker holds the refresh lease and no cache appeared in time."""
+
+
+class CacheUnavailable(CacheError):
+    """Quota says degrade and there is no fresh or stale entry to serve."""
+
+    def __init__(self, key: CacheKey, decision: QuotaDecision) -> None:
+        super().__init__(
+            f"no usable cache for {key.provider}:{key.operation} (quota {decision})"
+        )
+        self.decision = decision
 
 
 class ProviderCache:
@@ -315,3 +338,91 @@ class ProviderCache:
             "fresh": int(row["fresh"] or 0),
             "stale": int(row["stale"] or 0),
         }
+
+    def _lock_for(self, digest: str) -> threading.Lock:
+        with self._locks_guard:
+            if digest not in self._locks and len(self._locks) >= 4096:
+                return self._overflow_lock
+            return self._locks.setdefault(digest, threading.Lock())
+
+    def _try_lease(self, key_hash: str, owner: str) -> bool:
+        now = self._now()
+        expires = (now + timedelta(seconds=self.lease_ttl_s)).isoformat()
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(
+                "DELETE FROM cache_leases WHERE key_hash=? AND expires_at < ?",
+                (key_hash, now.isoformat()),
+            )
+            try:
+                conn.execute(
+                    "INSERT INTO cache_leases (key_hash, owner, expires_at) VALUES (?,?,?)",
+                    (key_hash, owner, expires),
+                )
+            except sqlite3.IntegrityError:
+                conn.execute("ROLLBACK")
+                return False
+            conn.execute("COMMIT")
+            return True
+        finally:
+            conn.close()
+
+    def _release_lease(self, key_hash: str, owner: str) -> None:
+        conn = self._connect()
+        try:
+            conn.execute(
+                "DELETE FROM cache_leases WHERE key_hash=? AND owner=?",
+                (key_hash, owner),
+            )
+        finally:
+            conn.close()
+
+    @contextmanager
+    def single_flight(self, key: CacheKey) -> Iterator[bool]:
+        """Hold a per-key process lock plus a cross-process SQLite lease."""
+        lock = self._lock_for(key.digest)
+        with lock:
+            owner = f"{os.getpid()}:{threading.get_ident()}:{uuid.uuid4().hex}"
+            deadline = time.monotonic() + self.lease_wait_s
+            while not self._try_lease(key.digest, owner):
+                if time.monotonic() >= deadline:
+                    yield False
+                    return
+                time.sleep(0.05)
+            try:
+                yield True
+            finally:
+                self._release_lease(key.digest, owner)
+
+    def resolve(
+        self,
+        key: CacheKey,
+        *,
+        ttl_s: int,
+        stale_ttl_s: int,
+        reserve: Callable[[], QuotaDecision],
+        fetch_live: Callable[[], dict[str, Any]],
+    ) -> tuple[dict[str, Any], str]:
+        """Return (payload, "live"|"cached"|"stale") honoring quota decisions."""
+        hit = self.get(key)
+        if hit is not None and hit.fresh:
+            return hit.payload, "cached"
+        with self.single_flight(key) as acquired:
+            hit = self.get(key)
+            if hit is not None and hit.fresh:
+                return hit.payload, "cached"
+            if not acquired:
+                if hit is not None and hit.stale:
+                    return hit.payload, "stale"
+                raise CacheWaitTimeout(
+                    f"cache refresh timed out for {key.provider}:{key.operation}"
+                )
+            decision = reserve()
+            if decision == QuotaDecision.ALLOW:
+                payload = fetch_live()
+                self.put(key, payload, ttl_s=ttl_s, stale_ttl_s=stale_ttl_s)
+                return payload, "live"
+            if hit is not None and hit.stale:
+                return hit.payload, "stale"
+            raise CacheUnavailable(key, decision)
