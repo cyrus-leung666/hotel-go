@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import date, timedelta
 
 import pytest
@@ -16,6 +17,13 @@ from stay_agent.product.service import (
 from stay_agent.sources.base import SnapshotStore
 
 TODAY = date.today()
+
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _plain(text: str) -> str:
+    """Strip ANSI styles so assertions work with and without forced color."""
+    return _ANSI.sub("", text)
 
 
 def _brief_payload(city="上海"):
@@ -59,7 +67,7 @@ def test_research_rejects_unknown_city(tmp_path):
     result = CliRunner().invoke(app, ["research", "--brief", str(path)])
 
     assert result.exit_code != 0
-    assert "unsupported city" in result.output
+    assert "unsupported city" in _plain(result.output)
 
 
 def test_research_failed_exits_nonzero_with_steps(tmp_path, monkeypatch):
@@ -116,7 +124,7 @@ def test_research_partial_output_includes_status_and_steps(tmp_path, monkeypatch
     )
 
     assert result.exit_code == 0
-    assert "status=partial" in result.output
+    assert "status=partial" in _plain(result.output)
     data = json.loads(out.read_text(encoding="utf-8"))
     assert data["status"] == "partial"
     assert data["card"]["card_id"] == "card_test"
@@ -129,7 +137,7 @@ def test_research_rejects_unknown_source(tmp_path):
         ["research", "--brief", str(_write_brief(tmp_path)), "--source", "synthetic"],
     )
     assert result.exit_code != 0
-    assert "unsupported source" in result.output
+    assert "unsupported source" in _plain(result.output)
 
 
 def test_research_requires_snapshot_for_replay(tmp_path):
@@ -137,7 +145,7 @@ def test_research_requires_snapshot_for_replay(tmp_path):
         app, ["research", "--brief", str(_write_brief(tmp_path)), "--source", "replay"]
     )
     assert result.exit_code != 0
-    assert "requires --snapshot" in result.output
+    assert "requires --snapshot" in _plain(result.output)
 
 
 def test_research_requires_snapshot_for_record(tmp_path):
@@ -146,7 +154,7 @@ def test_research_requires_snapshot_for_record(tmp_path):
         ["research", "--brief", str(_write_brief(tmp_path)), "--record"],
     )
     assert result.exit_code != 0
-    assert "requires --snapshot" in result.output
+    assert "requires --snapshot" in _plain(result.output)
 
 
 def test_research_replay_rejects_real_llm(tmp_path):
@@ -164,7 +172,7 @@ def test_research_replay_rejects_real_llm(tmp_path):
         ],
     )
     assert result.exit_code != 0
-    assert "only supports --fake" in result.output
+    assert "only supports --fake" in _plain(result.output)
 
 
 def test_research_real_requires_deepseek_key(tmp_path, monkeypatch):
@@ -176,7 +184,7 @@ def test_research_real_requires_deepseek_key(tmp_path, monkeypatch):
         app, ["research", "--brief", str(_write_brief(tmp_path)), "--real"]
     )
     assert result.exit_code != 0
-    assert "requires STAY_DEEPSEEK_API_KEY" in result.output
+    assert "requires STAY_DEEPSEEK_API_KEY" in _plain(result.output)
 
 
 def test_research_reports_missing_brief(tmp_path):
@@ -184,7 +192,7 @@ def test_research_reports_missing_brief(tmp_path):
         app, ["research", "--brief", str(tmp_path / "missing.json")]
     )
     assert result.exit_code != 0
-    assert "cannot read brief" in result.output
+    assert "cannot read brief" in _plain(result.output)
 
 
 def test_research_reports_invalid_brief_json(tmp_path):
@@ -192,7 +200,7 @@ def test_research_reports_invalid_brief_json(tmp_path):
     path.write_text("not json", encoding="utf-8")
     result = CliRunner().invoke(app, ["research", "--brief", str(path)])
     assert result.exit_code != 0
-    assert "invalid brief JSON" in result.output
+    assert "invalid brief JSON" in _plain(result.output)
 
 
 def test_build_snapshot_store_modes(tmp_path):
