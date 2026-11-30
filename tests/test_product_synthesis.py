@@ -262,7 +262,7 @@ def test_synthesis_prompt_contains_guard_and_candidates():
 
 
 def test_synthesis_prompt_includes_origin_anchor_caps_and_delimiters():
-    brief = _brief(origin="虹桥机场", notes="N" * 600)
+    brief = _brief(origin="虹桥机场", notes="N" * 500)
     ranked = rank_offers([_offer("h-a", 688), _offer("h-b", 980)], brief)
     web = _web(snippet="S" * 300)
     page = PageText(
