@@ -14,8 +14,10 @@ Canonicalization rules (JSON-compatible data only; pickle is never used):
 - Lists and tuples become lists; any other type raises ``TypeError``.
 
 Serialization goes through ``stay_agent.sources.base.canonical_json``
-(compact, UTF-8-preserving, sorted keys). Changing any of these rules must be
-accompanied by a bump of ``CACHE_SCHEMA_VERSION``.
+(compact, UTF-8-preserving, sorted keys): both the key preimage and the stored
+payloads are canonical JSON. ``ProviderCache`` is a SQLite store for payloads
+with TTL and stale windows. Changing any of these rules must be accompanied by
+a bump of ``CACHE_SCHEMA_VERSION``.
 """
 
 from __future__ import annotations
@@ -138,6 +140,8 @@ CREATE TABLE IF NOT EXISTS cache_leases (
 
 @dataclass(frozen=True)
 class CacheHit:
+    """A cache lookup result: payload plus freshness metadata."""
+
     payload: dict[str, Any]
     fresh: bool
     stale: bool
@@ -147,6 +151,8 @@ class CacheHit:
 
 
 class ProviderCache:
+    """SQLite-backed provider payload cache with TTL and stale windows."""
+
     def __init__(
         self,
         db_path: Path | str,
@@ -165,11 +171,22 @@ class ProviderCache:
         self._overflow_lock = threading.Lock()
         self._init_schema()
 
-    def _connect(self):
+    def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, timeout=5.0, isolation_level=None)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA busy_timeout=5000")
         return conn
+
+    def _now(self) -> datetime:
+        now = self._clock()
+        if now.tzinfo is None:
+            raise ValueError(
+                "ProviderCache clock must return timezone-aware datetimes"
+            )
+        return now.astimezone(timezone.utc)
+
+    def _delete(self, conn: sqlite3.Connection, key_hash: str) -> None:
+        conn.execute("DELETE FROM cache_entries WHERE key_hash=?", (key_hash,))
 
     def _init_schema(self) -> None:
         conn = self._connect()
@@ -187,12 +204,10 @@ class ProviderCache:
         ttl_s: int,
         stale_ttl_s: int,
     ) -> None:
-        payload_json = json.dumps(
-            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-        )
+        payload_json = canonical_json(payload)
         if len(payload_json.encode("utf-8")) > MAX_PAYLOAD_BYTES:
             return
-        now = self._clock()
+        now = self._now()
         created = now.isoformat()
         expires = (now + timedelta(seconds=ttl_s)).isoformat()
         stale_until = (now + timedelta(seconds=stale_ttl_s)).isoformat()
@@ -221,7 +236,7 @@ class ProviderCache:
                     key.args_json,
                     payload_json,
                     hashlib.sha256(payload_json.encode("utf-8")).hexdigest(),
-                    key.version,
+                    CACHE_SCHEMA_VERSION,
                     created,
                     expires,
                     stale_until,
@@ -242,27 +257,28 @@ class ProviderCache:
             if row is None:
                 return None
             if row["schema_version"] != CACHE_SCHEMA_VERSION:
-                conn.execute("DELETE FROM cache_entries WHERE key_hash=?", (key.digest,))
+                self._delete(conn, key.digest)
                 return None
             payload_json = row["payload_json"]
-            if hashlib.sha256(payload_json.encode("utf-8")).hexdigest() != row["payload_sha256"]:
-                conn.execute("DELETE FROM cache_entries WHERE key_hash=?", (key.digest,))
+            payload_sha = hashlib.sha256(payload_json.encode("utf-8")).hexdigest()
+            if payload_sha != row["payload_sha256"]:
+                self._delete(conn, key.digest)
                 return None
             try:
                 payload = json.loads(payload_json)
             except ValueError:
-                conn.execute("DELETE FROM cache_entries WHERE key_hash=?", (key.digest,))
+                self._delete(conn, key.digest)
                 return None
             if not isinstance(payload, dict):
-                conn.execute("DELETE FROM cache_entries WHERE key_hash=?", (key.digest,))
+                self._delete(conn, key.digest)
                 return None
-            now = self._clock()
+            now = self._now()
             expires = datetime.fromisoformat(row["expires_at"])
             stale_until = datetime.fromisoformat(row["stale_until"])
             fresh = now < expires
             stale = (not fresh) and now < stale_until
             if not fresh and not stale:
-                conn.execute("DELETE FROM cache_entries WHERE key_hash=?", (key.digest,))
+                self._delete(conn, key.digest)
                 return None
             conn.execute(
                 "UPDATE cache_entries SET last_hit_at=?, hit_count=hit_count+1 WHERE key_hash=?",
@@ -280,7 +296,7 @@ class ProviderCache:
             conn.close()
 
     def stats(self) -> dict[str, int]:
-        now = self._clock().isoformat()
+        now = self._now().isoformat()
         conn = self._connect()
         try:
             row = conn.execute(

@@ -34,8 +34,41 @@ def test_put_get_fresh_and_stale_window(tmp_path):
     hit = cache.get(key)
     assert hit is not None and not hit.fresh and hit.stale
 
+    with cache._connect() as conn:
+        row = conn.execute(
+            "SELECT hit_count FROM cache_entries WHERE key_hash=?", (key.digest,)
+        ).fetchone()
+    assert row["hit_count"] == 2
+
     clock.advance(days=8)
     assert cache.get(key) is None
+
+
+def test_key_version_bump_keeps_cache_hit(tmp_path):
+    cache = ProviderCache(tmp_path / "cache.db")
+    key = CacheKey.build("serpapi-google-hotels", "search", {"city": "上海"}, version=2)
+    cache.put(key, {"properties": [{"id": 1}]}, ttl_s=3600, stale_ttl_s=3600)
+
+    hit = cache.get(key)
+    assert hit is not None and hit.fresh
+    assert hit.payload == {"properties": [{"id": 1}]}
+
+
+def test_old_schema_version_self_heals(tmp_path):
+    cache = ProviderCache(tmp_path / "cache.db")
+    key = _key()
+    cache.put(key, {"ok": True}, ttl_s=3600, stale_ttl_s=3600)
+    with cache._connect() as conn:
+        conn.execute(
+            "UPDATE cache_entries SET schema_version=0 WHERE key_hash=?",
+            (key.digest,),
+        )
+    assert cache.get(key) is None
+    with cache._connect() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM cache_entries WHERE key_hash=?", (key.digest,)
+        ).fetchone()
+    assert row is None
 
 
 def test_corrupt_payload_self_heals(tmp_path):
@@ -60,6 +93,15 @@ def test_oversize_payload_is_rejected(tmp_path):
     key = _key()
     cache.put(key, {"blob": "x" * 2_100_000}, ttl_s=3600, stale_ttl_s=3600)
     assert cache.get(key) is None
+
+
+def test_oversize_put_preserves_existing_entry(tmp_path):
+    cache = ProviderCache(tmp_path / "cache.db")
+    key = _key()
+    cache.put(key, {"ok": True}, ttl_s=3600, stale_ttl_s=3600)
+    cache.put(key, {"blob": "x" * 2_100_000}, ttl_s=3600, stale_ttl_s=3600)
+    hit = cache.get(key)
+    assert hit is not None and hit.payload == {"ok": True}
 
 
 def test_stats_counts_fresh_and_stale(tmp_path):
