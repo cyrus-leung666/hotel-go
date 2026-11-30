@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+from stay_agent.product.cache import CacheKey, ProviderCache
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = datetime(2026, 11, 30, 0, 0, tzinfo=timezone.utc)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def advance(self, **kwargs) -> None:
+        self.now += timedelta(**kwargs)
+
+
+def _key():
+    return CacheKey.build("serpapi-google-hotels", "search", {"city": "上海"})
+
+
+def test_put_get_fresh_and_stale_window(tmp_path):
+    clock = Clock()
+    cache = ProviderCache(tmp_path / "cache.db", clock=clock)
+    key = _key()
+    cache.put(key, {"properties": []}, ttl_s=3600, stale_ttl_s=7 * 86400)
+
+    hit = cache.get(key)
+    assert hit is not None and hit.fresh and not hit.stale
+    assert hit.payload == {"properties": []}
+
+    clock.advance(hours=2)
+    hit = cache.get(key)
+    assert hit is not None and not hit.fresh and hit.stale
+
+    clock.advance(days=8)
+    assert cache.get(key) is None
+
+
+def test_corrupt_payload_self_heals(tmp_path):
+    cache = ProviderCache(tmp_path / "cache.db")
+    key = _key()
+    cache.put(key, {"ok": True}, ttl_s=3600, stale_ttl_s=3600)
+    with cache._connect() as conn:
+        conn.execute(
+            "UPDATE cache_entries SET payload_json='{broken' WHERE key_hash=?",
+            (key.digest,),
+        )
+    assert cache.get(key) is None
+    with cache._connect() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM cache_entries WHERE key_hash=?", (key.digest,)
+        ).fetchone()
+    assert row is None
+
+
+def test_oversize_payload_is_rejected(tmp_path):
+    cache = ProviderCache(tmp_path / "cache.db")
+    key = _key()
+    cache.put(key, {"blob": "x" * 2_100_000}, ttl_s=3600, stale_ttl_s=3600)
+    assert cache.get(key) is None
+
+
+def test_stats_counts_fresh_and_stale(tmp_path):
+    clock = Clock()
+    cache = ProviderCache(tmp_path / "cache.db", clock=clock)
+    fresh = CacheKey.build("bocha", "web-search", {"query": "a"})
+    stale = CacheKey.build("bocha", "web-search", {"query": "b"})
+    cache.put(fresh, {"n": 1}, ttl_s=3600, stale_ttl_s=86400)
+    cache.put(stale, {"n": 2}, ttl_s=60, stale_ttl_s=86400)
+    clock.advance(minutes=30)
+    stats = cache.stats()
+    assert stats == {"entries": 2, "fresh": 1, "stale": 1}

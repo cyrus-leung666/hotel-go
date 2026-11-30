@@ -21,10 +21,15 @@ accompanied by a bump of ``CACHE_SCHEMA_VERSION``.
 from __future__ import annotations
 
 import hashlib
+import json
 import math
+import sqlite3
+import threading
 import unicodedata
 from dataclasses import dataclass
-from typing import Any
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable
 
 from ..sources.base import canonical_json
 
@@ -102,3 +107,195 @@ class CacheKey:
             args_json=args_json,
             digest=digest,
         )
+
+
+MAX_PAYLOAD_BYTES = 2_000_000
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS cache_entries (
+    key_hash TEXT PRIMARY KEY,
+    namespace TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    operation TEXT NOT NULL,
+    args_json TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    payload_sha256 TEXT NOT NULL,
+    schema_version INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    stale_until TEXT NOT NULL,
+    last_hit_at TEXT,
+    hit_count INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_cache_entries_provider ON cache_entries(provider);
+CREATE TABLE IF NOT EXISTS cache_leases (
+    key_hash TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+"""
+
+
+@dataclass(frozen=True)
+class CacheHit:
+    payload: dict[str, Any]
+    fresh: bool
+    stale: bool
+    created_at: str
+    expires_at: str
+    stale_until: str
+
+
+class ProviderCache:
+    def __init__(
+        self,
+        db_path: Path | str,
+        *,
+        lease_wait_s: float = 10.0,
+        lease_ttl_s: float = 60.0,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.lease_wait_s = lease_wait_s
+        self.lease_ttl_s = lease_ttl_s
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._locks: dict[str, threading.Lock] = {}
+        self._locks_guard = threading.Lock()
+        self._overflow_lock = threading.Lock()
+        self._init_schema()
+
+    def _connect(self):
+        conn = sqlite3.connect(self.db_path, timeout=5.0, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout=5000")
+        return conn
+
+    def _init_schema(self) -> None:
+        conn = self._connect()
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.executescript(_SCHEMA)
+        finally:
+            conn.close()
+
+    def put(
+        self,
+        key: CacheKey,
+        payload: dict[str, Any],
+        *,
+        ttl_s: int,
+        stale_ttl_s: int,
+    ) -> None:
+        payload_json = json.dumps(
+            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
+        if len(payload_json.encode("utf-8")) > MAX_PAYLOAD_BYTES:
+            return
+        now = self._clock()
+        created = now.isoformat()
+        expires = (now + timedelta(seconds=ttl_s)).isoformat()
+        stale_until = (now + timedelta(seconds=stale_ttl_s)).isoformat()
+        conn = self._connect()
+        try:
+            conn.execute(
+                """
+                INSERT INTO cache_entries (
+                    key_hash, namespace, provider, operation, args_json,
+                    payload_json, payload_sha256, schema_version,
+                    created_at, expires_at, stale_until, last_hit_at, hit_count
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL,0)
+                ON CONFLICT(key_hash) DO UPDATE SET
+                    payload_json=excluded.payload_json,
+                    payload_sha256=excluded.payload_sha256,
+                    schema_version=excluded.schema_version,
+                    created_at=excluded.created_at,
+                    expires_at=excluded.expires_at,
+                    stale_until=excluded.stale_until
+                """,
+                (
+                    key.digest,
+                    key.namespace,
+                    key.provider,
+                    key.operation,
+                    key.args_json,
+                    payload_json,
+                    hashlib.sha256(payload_json.encode("utf-8")).hexdigest(),
+                    key.version,
+                    created,
+                    expires,
+                    stale_until,
+                ),
+            )
+            conn.execute(
+                "DELETE FROM cache_entries WHERE stale_until < ?", (created,)
+            )
+        finally:
+            conn.close()
+
+    def get(self, key: CacheKey) -> CacheHit | None:
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                "SELECT * FROM cache_entries WHERE key_hash=?", (key.digest,)
+            ).fetchone()
+            if row is None:
+                return None
+            if row["schema_version"] != CACHE_SCHEMA_VERSION:
+                conn.execute("DELETE FROM cache_entries WHERE key_hash=?", (key.digest,))
+                return None
+            payload_json = row["payload_json"]
+            if hashlib.sha256(payload_json.encode("utf-8")).hexdigest() != row["payload_sha256"]:
+                conn.execute("DELETE FROM cache_entries WHERE key_hash=?", (key.digest,))
+                return None
+            try:
+                payload = json.loads(payload_json)
+            except ValueError:
+                conn.execute("DELETE FROM cache_entries WHERE key_hash=?", (key.digest,))
+                return None
+            if not isinstance(payload, dict):
+                conn.execute("DELETE FROM cache_entries WHERE key_hash=?", (key.digest,))
+                return None
+            now = self._clock()
+            expires = datetime.fromisoformat(row["expires_at"])
+            stale_until = datetime.fromisoformat(row["stale_until"])
+            fresh = now < expires
+            stale = (not fresh) and now < stale_until
+            if not fresh and not stale:
+                conn.execute("DELETE FROM cache_entries WHERE key_hash=?", (key.digest,))
+                return None
+            conn.execute(
+                "UPDATE cache_entries SET last_hit_at=?, hit_count=hit_count+1 WHERE key_hash=?",
+                (now.isoformat(), key.digest),
+            )
+            return CacheHit(
+                payload=payload,
+                fresh=fresh,
+                stale=stale,
+                created_at=row["created_at"],
+                expires_at=row["expires_at"],
+                stale_until=row["stale_until"],
+            )
+        finally:
+            conn.close()
+
+    def stats(self) -> dict[str, int]:
+        now = self._clock().isoformat()
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                """
+                SELECT COUNT(*) AS entries,
+                       SUM(CASE WHEN expires_at > ? THEN 1 ELSE 0 END) AS fresh,
+                       SUM(CASE WHEN expires_at <= ? AND stale_until > ? THEN 1 ELSE 0 END) AS stale
+                FROM cache_entries
+                """,
+                (now, now, now),
+            ).fetchone()
+        finally:
+            conn.close()
+        return {
+            "entries": int(row["entries"] or 0),
+            "fresh": int(row["fresh"] or 0),
+            "stale": int(row["stale"] or 0),
+        }
