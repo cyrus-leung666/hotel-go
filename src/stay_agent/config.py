@@ -59,6 +59,16 @@ class Settings(BaseSettings):
     web_default_brief: Path = Path("briefs/shanghai.json")
     web_cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
+    # Provider cache + quota guardrails (live mode only).
+    cache_db_path: Path = Path("data/cache.db")
+    cache_enabled: bool = True
+    serpapi_monthly_budget: int = 240
+    bocha_monthly_budget: int = 300
+    deepseek_monthly_budget_cny: float = 20.0
+    research_daily_cap: int = 30
+    cache_lease_wait_s: float = 10.0
+    serpapi_quota_sync: bool = True
+
     @property
     def database_path(self) -> Path:
         return self.db_path or (self.data_dir / "stay.db")
