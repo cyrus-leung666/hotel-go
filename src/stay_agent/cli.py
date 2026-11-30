@@ -20,7 +20,7 @@ from .calibration import (
     write_pair_csv,
 )
 from .config import Settings
-from .db import connect, seed
+from .db import connect, init_db, seed
 from .gate import compare_reports as gate_compare
 from .gate import write_gate_markdown
 from .judge import LLMJudge, PairwiseJudge
@@ -106,11 +106,10 @@ def run(
     settings.record_snapshot = record
     settings.ensure_dirs()
     conn = connect(settings.database_path)
+    init_db(conn)
     try:
         if not conn.execute("SELECT COUNT(*) AS n FROM hotels").fetchone()["n"]:
-            from .db import seed as do_seed
-
-            do_seed(conn, settings.data_dir / "seed_hotels.json")
+            seed(conn, settings.data_dir / "seed_hotels.json")
         tools = ToolRegistry(
             conn,
             settings.output_dir,
@@ -149,11 +148,10 @@ def eval_suite(
     settings.record_snapshot = record
     settings.ensure_dirs()
     conn = connect(settings.database_path)
+    init_db(conn)
     try:
         if not conn.execute("SELECT COUNT(*) AS n FROM hotels").fetchone()["n"]:
-            from .db import seed as do_seed
-
-            do_seed(conn, settings.data_dir / "seed_hotels.json")
+            seed(conn, settings.data_dir / "seed_hotels.json")
         sources = build_sources(settings)
 
         def factory(scenario, repeat):
