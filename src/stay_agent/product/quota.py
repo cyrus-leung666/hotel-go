@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -109,7 +110,10 @@ class QuotaLedger:
             yield conn
             conn.execute("COMMIT")
         except Exception:
-            conn.execute("ROLLBACK")
+            try:
+                conn.rollback()
+            except sqlite3.Error:
+                logger.debug("quota transaction rollback failed", exc_info=True)
             raise
         finally:
             conn.close()
@@ -124,6 +128,8 @@ class QuotaLedger:
         return self._now().strftime("%Y-%m-%d")
 
     def reserve(self, provider: str, units: int = 1) -> QuotaDecision:
+        if units < 1:
+            raise ValueError("units must be >= 1")
         budget = int(self.budgets.get(provider, 0) or 0)
         period = self._month_period()
         with self._tx() as conn:
@@ -132,46 +138,89 @@ class QuotaLedger:
                 (provider, period),
             ).fetchone()
             used = int(row["used"]) if row else 0
-            if budget > 0 and used >= budget:
-                return QuotaDecision.DEGRADE
-            conn.execute(
-                """
-                INSERT INTO quota_usage (provider, period, used, cost_cny)
-                VALUES (?,?,?,0)
-                ON CONFLICT(provider, period) DO UPDATE SET used = used + excluded.used
-                """,
-                (provider, period, units),
-            )
-            return QuotaDecision.ALLOW
+            if budget > 0 and used + units > budget:
+                decision = QuotaDecision.DEGRADE
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO quota_usage (provider, period, used, cost_cny)
+                    VALUES (?,?,?,0)
+                    ON CONFLICT(provider, period) DO UPDATE SET used = used + excluded.used
+                    """,
+                    (provider, period, units),
+                )
+                decision = QuotaDecision.ALLOW
+        logger.info(
+            "quota reserve provider=%s period=%s used=%d budget=%d units=%d decision=%s",
+            provider,
+            period,
+            used,
+            budget,
+            units,
+            decision.value,
+        )
+        return decision
 
     def reserve_daily(self, key: str = "research") -> QuotaDecision:
+        provider = f"daily:{key}"
         cap = int(self.daily_caps.get(key, 0) or 0)
         if cap <= 0:
+            logger.info(
+                "quota reserve provider=%s period=%s used=%d budget=%d units=%d decision=%s",
+                provider,
+                f"day:{self._day_period()}",
+                0,
+                0,
+                1,
+                QuotaDecision.ALLOW.value,
+            )
             return QuotaDecision.ALLOW
         period = f"day:{self._day_period()}"
         with self._tx() as conn:
             row = conn.execute(
                 "SELECT used FROM quota_usage WHERE provider=? AND period=?",
-                (f"daily:{key}", period),
+                (provider, period),
             ).fetchone()
             used = int(row["used"]) if row else 0
-            if used >= cap:
-                return QuotaDecision.DEGRADE
-            conn.execute(
-                """
-                INSERT INTO quota_usage (provider, period, used, cost_cny)
-                VALUES (?,?,1,0)
-                ON CONFLICT(provider, period) DO UPDATE SET used = used + 1
-                """,
-                (f"daily:{key}", period),
-            )
-            return QuotaDecision.ALLOW
+            if used + 1 > cap:
+                decision = QuotaDecision.DEGRADE
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO quota_usage (provider, period, used, cost_cny)
+                    VALUES (?,?,1,0)
+                    ON CONFLICT(provider, period) DO UPDATE SET used = used + 1
+                    """,
+                    (provider, period),
+                )
+                decision = QuotaDecision.ALLOW
+        logger.info(
+            "quota reserve provider=%s period=%s used=%d budget=%d units=%d decision=%s",
+            provider,
+            period,
+            used,
+            cap,
+            1,
+            decision.value,
+        )
+        return decision
 
     def cost_decision(self, provider: str, estimate: float) -> QuotaDecision:
+        if not math.isfinite(estimate):
+            raise ValueError("estimate must be finite")
         budget = float(self.cost_budgets.get(provider, 0.0) or 0.0)
-        if budget <= 0:
-            return QuotaDecision.ALLOW
         period = self._month_period()
+        if budget <= 0:
+            logger.info(
+                "quota cost_decision provider=%s period=%s used=%.4f budget=%.4f estimate=%.4f decision=%s",
+                provider,
+                period,
+                0.0,
+                0.0,
+                estimate,
+                QuotaDecision.ALLOW.value,
+            )
+            return QuotaDecision.ALLOW
         conn = self._connect()
         try:
             row = conn.execute(
@@ -181,9 +230,23 @@ class QuotaLedger:
         finally:
             conn.close()
         used = float(row["cost_cny"]) if row else 0.0
-        return QuotaDecision.DEGRADE if used + estimate > budget else QuotaDecision.ALLOW
+        decision = (
+            QuotaDecision.DEGRADE if used + estimate > budget else QuotaDecision.ALLOW
+        )
+        logger.info(
+            "quota cost_decision provider=%s period=%s used=%.4f budget=%.4f estimate=%.4f decision=%s",
+            provider,
+            period,
+            used,
+            budget,
+            estimate,
+            decision.value,
+        )
+        return decision
 
     def record_cost(self, provider: str, cost_cny: float) -> None:
+        if not math.isfinite(cost_cny):
+            raise ValueError("cost_cny must be finite")
         if cost_cny <= 0:
             return
         period = self._month_period()
@@ -198,43 +261,69 @@ class QuotaLedger:
             )
 
     def maybe_sync_serpapi(self, api_key: str) -> None:
+        """Reconcile local SerpApi usage with the remote account total.
+
+        SerpApi reports usage for its own billing cycle; we reconcile it into
+        the UTC calendar month using max-merge semantics (accepted
+        approximation per design §7). Syncs that straddle a month boundary are
+        skipped so a stale cumulative total is never merged into a fresh month.
+        """
         if not api_key:
             return
-        now = self._now()
-        conn = self._connect()
         try:
-            row = conn.execute(
-                "SELECT synced_at FROM quota_sync WHERE provider='serpapi'"
-            ).fetchone()
-        finally:
-            conn.close()
-        if row is not None:
-            synced_at = datetime.fromisoformat(row["synced_at"])
-            if now - synced_at < _SYNC_INTERVAL:
-                return
-        try:
+            now = self._now()
+            period = self._month_period()
+            conn = self._connect()
+            try:
+                row = conn.execute(
+                    "SELECT synced_at FROM quota_sync WHERE provider='serpapi'"
+                ).fetchone()
+            finally:
+                conn.close()
+            if row is not None:
+                try:
+                    synced_at = datetime.fromisoformat(row["synced_at"])
+                except (TypeError, ValueError):
+                    logger.warning(
+                        "serpapi quota sync: corrupt synced_at ignored"
+                    )
+                    synced_at = None
+                if synced_at is not None:
+                    if synced_at.tzinfo is None:
+                        synced_at = synced_at.replace(tzinfo=timezone.utc)
+                    if now - synced_at < _SYNC_INTERVAL:
+                        return
             payload = self._sync_client(api_key)
-        except Exception:  # noqa: BLE001 - sync must never break research
-            logger.warning("serpapi quota sync failed", exc_info=True)
-            return
-        remote = payload.get("this_month_usage")
-        if not isinstance(remote, int) or remote < 0:
-            return
-        period = self._month_period()
-        with self._tx() as conn:
-            conn.execute(
-                """
-                INSERT INTO quota_usage (provider, period, used, cost_cny)
-                VALUES ('serpapi', ?, ?, 0)
-                ON CONFLICT(provider, period) DO UPDATE SET
-                    used = CASE WHEN used < excluded.used THEN excluded.used ELSE used END
-                """,
-                (period, remote),
-            )
-            conn.execute(
-                "INSERT OR REPLACE INTO quota_sync (provider, synced_at, remote_used) VALUES ('serpapi',?,?)",
-                (now.isoformat(), remote),
-            )
+            if not isinstance(payload, dict):
+                logger.warning(
+                    "serpapi quota sync: unexpected payload type %s",
+                    type(payload).__name__,
+                )
+                return
+            remote = payload.get("this_month_usage")
+            if type(remote) is not int or remote < 0:
+                return
+            if self._month_period() != period:
+                logger.warning(
+                    "serpapi quota sync: period changed during sync, skipping merge"
+                )
+                return
+            with self._tx() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO quota_usage (provider, period, used, cost_cny)
+                    VALUES ('serpapi', ?, ?, 0)
+                    ON CONFLICT(provider, period) DO UPDATE SET
+                        used = CASE WHEN used < excluded.used THEN excluded.used ELSE used END
+                    """,
+                    (period, remote),
+                )
+                conn.execute(
+                    "INSERT OR REPLACE INTO quota_sync (provider, synced_at, remote_used) VALUES ('serpapi',?,?)",
+                    (now.isoformat(), remote),
+                )
+        except Exception as exc:  # noqa: BLE001 - sync must never break research
+            logger.warning("serpapi quota sync failed: %s", type(exc).__name__)
 
     def stats(self) -> dict[str, Any]:
         period = self._month_period()
