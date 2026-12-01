@@ -76,6 +76,14 @@ def _provider_for(payload: dict) -> SerpApiGoogleHotels:
     return SerpApiGoogleHotels("test-key", transport=httpx.MockTransport(handler))
 
 
+def _provider_used(ledger: QuotaLedger, provider: str) -> int:
+    return next(
+        item["used"]
+        for item in ledger.stats()["providers"]
+        if item["provider"] == provider
+    )
+
+
 def test_search_parses_offers():
     offers = _provider().search(*SEARCH_ARGS)
     assert len(offers) == 1
@@ -327,7 +335,7 @@ def test_hotels_cache_hit_skips_http_and_marks_cached(tmp_path):
     assert len(calls) == 1
     assert first[0].price_status == "live"
     assert second[0].price_status == "cached"
-    assert ledger.stats()["providers"][0]["used"] == 1
+    assert _provider_used(ledger, "serpapi") == 1
 
 
 def test_hotels_cache_key_includes_dates(tmp_path):

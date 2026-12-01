@@ -16,6 +16,10 @@ WEATHER = {
     }
 }
 
+# Distinct value a re-stamping cache hit would emit; the first fetch runs
+# before this is patched in, so a genuine cache hit must not contain it.
+SENTINEL_FETCHED_AT = "2099-01-01T00:00:00+00:00"
+
 
 def _provider_used(ledger: QuotaLedger, provider: str) -> int:
     return next(
@@ -399,7 +403,7 @@ def test_city_events_rejects_non_list_results():
         events.search("上海", "2027-01-10", "2027-01-12")
 
 
-def test_weather_cache_hit_skips_http(tmp_path):
+def test_weather_cache_hit_skips_http(tmp_path, monkeypatch):
     calls: list[str] = []
 
     def handler(request):
@@ -420,14 +424,19 @@ def test_weather_cache_hit_skips_http(tmp_path):
     cache = ProviderCache(tmp_path / "cache.db")
     weather = CityWeather(transport=httpx.MockTransport(handler), cache=cache)
     first = weather.fetch("上海", "2026-12-05", "2026-12-07")
+    original_fetched_at = first["fetched_at"]
+    monkeypatch.setattr(
+        "stay_agent.product.context.utc_now", lambda: SENTINEL_FETCHED_AT
+    )
     second = weather.fetch("上海", "2026-12-05", "2026-12-07")
     assert len(calls) == 1
     assert second == first
     assert second["summary"] == first["summary"]
-    assert second["fetched_at"] == first["fetched_at"]
+    assert second["fetched_at"] == first["fetched_at"] == original_fetched_at
+    assert second["fetched_at"] != SENTINEL_FETCHED_AT
 
 
-def test_traffic_cache_hit_skips_http(tmp_path):
+def test_traffic_cache_hit_skips_http(tmp_path, monkeypatch):
     calls: list[str] = []
 
     def handler(request):
@@ -447,19 +456,37 @@ def test_traffic_cache_hit_skips_http(tmp_path):
     cache = ProviderCache(tmp_path / "cache.db")
     traffic = CityTraffic("key", transport=httpx.MockTransport(handler), cache=cache)
     first = traffic.route("上海")
+    original_fetched_at = first["fetched_at"]
+    monkeypatch.setattr(
+        "stay_agent.product.context.utc_now", lambda: SENTINEL_FETCHED_AT
+    )
     second = traffic.route("上海")
     assert len(calls) == 1
     assert second == first
     assert second["summary"] == first["summary"]
-    assert second["fetched_at"] == first["fetched_at"]
+    assert second["fetched_at"] == first["fetched_at"] == original_fetched_at
+    assert second["fetched_at"] != SENTINEL_FETCHED_AT
 
 
-def test_events_cache_hit_uses_one_quota_unit(tmp_path):
+def test_events_cache_hit_uses_one_quota_unit(tmp_path, monkeypatch):
     calls: list[str] = []
 
     def handler(request):
         calls.append(str(request.url))
-        return httpx.Response(200, json={"events_results": []})
+        return httpx.Response(
+            200,
+            json={
+                "events_results": [
+                    {
+                        "title": "冬季节",
+                        "date": {"start_date": "2026-12-05", "when": "Dec 5"},
+                        "venue": {"name": "上海展览中心"},
+                        "link": "https://example.com/winter-fest",
+                        "description": "冬季市集",
+                    }
+                ]
+            },
+        )
 
     cache = ProviderCache(tmp_path / "cache.db")
     ledger = QuotaLedger(tmp_path / "ops.db", budgets={"serpapi": 10})
@@ -470,13 +497,19 @@ def test_events_cache_hit_uses_one_quota_unit(tmp_path):
         quota=ledger,
     )
     first = events.search("上海", "2026-12-05", "2026-12-07")
+    original_fetched_at = first["fetched_at"]
+    monkeypatch.setattr(
+        "stay_agent.product.context.utc_now", lambda: SENTINEL_FETCHED_AT
+    )
     second = events.search("上海", "2026-12-05", "2026-12-07")
     assert len(calls) == 1
     assert _provider_used(ledger, "serpapi") == 1
     assert second == first
-    assert second["count"] == first["count"]
+    assert second["count"] == first["count"] == 1
     assert second["events"] == first["events"]
-    assert second["fetched_at"] == first["fetched_at"]
+    assert second["events"]
+    assert second["fetched_at"] == first["fetched_at"] == original_fetched_at
+    assert second["fetched_at"] != SENTINEL_FETCHED_AT
 
 
 def test_events_quota_exhausted_cold_cache_raises(tmp_path):
@@ -518,6 +551,7 @@ def test_events_fresh_cache_hit_skips_quota_reserve(tmp_path):
         quota=ledger,
     )
     first = events.search("上海", "2026-12-05", "2026-12-07")
+    assert cache.stats()["fresh"] == 1
     second = events.search("上海", "2026-12-05", "2026-12-07")
     assert second == first
     assert len(calls) == 1
