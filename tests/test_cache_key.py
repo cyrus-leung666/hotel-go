@@ -51,6 +51,14 @@ def test_numeric_normalization_is_stable():
     ).digest
 
 
+def test_large_integral_float_collapses_to_exact_int():
+    as_float = CacheKey.build("p", "op", {"n": 1234567890123.0})
+    as_int = CacheKey.build("p", "op", {"n": 1234567890123})
+    assert as_float.digest == as_int.digest
+    assert as_float.args_json == as_int.args_json
+    assert canonical_args({"n": 1234567890123.0}) == '{"n":1234567890123}'
+
+
 def test_canonical_args_normalize_dict_keys():
     assert canonical_args({"café": 1}) == canonical_args(
         {unicodedata.normalize("NFD", "café"): 1}

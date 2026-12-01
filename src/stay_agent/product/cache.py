@@ -54,6 +54,8 @@ def _canonical_value(value: Any) -> Any:
     if isinstance(value, float):
         if not math.isfinite(value):
             raise TypeError(f"non-finite cache arg is not supported: {value!r}")
+        if value.is_integer():
+            return int(value)
         rounded = float(format(value, ".12g"))
         return int(rounded) if rounded.is_integer() else rounded
     if isinstance(value, (list, tuple)):
