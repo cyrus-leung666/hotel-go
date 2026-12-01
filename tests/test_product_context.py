@@ -1,9 +1,9 @@
 import httpx
 import pytest
 
-from stay_agent.product.cache import ProviderCache
+from stay_agent.product.cache import CacheKey, ProviderCache
 from stay_agent.product.context import CityEvents, CityTraffic, CityWeather
-from stay_agent.product.quota import QuotaLedger
+from stay_agent.product.quota import QuotaExhausted, QuotaLedger
 from stay_agent.sources.base import SourceError
 
 WEATHER = {
@@ -15,6 +15,14 @@ WEATHER = {
         "precipitation_sum": [0, 0.2],
     }
 }
+
+
+def _provider_used(ledger: QuotaLedger, provider: str) -> int:
+    return next(
+        item["used"]
+        for item in ledger.stats()["providers"]
+        if item["provider"] == provider
+    )
 
 
 def test_city_weather_summary():
@@ -411,9 +419,12 @@ def test_weather_cache_hit_skips_http(tmp_path):
 
     cache = ProviderCache(tmp_path / "cache.db")
     weather = CityWeather(transport=httpx.MockTransport(handler), cache=cache)
-    weather.fetch("上海", "2026-12-05", "2026-12-07")
-    weather.fetch("上海", "2026-12-05", "2026-12-07")
+    first = weather.fetch("上海", "2026-12-05", "2026-12-07")
+    second = weather.fetch("上海", "2026-12-05", "2026-12-07")
     assert len(calls) == 1
+    assert second == first
+    assert second["summary"] == first["summary"]
+    assert second["fetched_at"] == first["fetched_at"]
 
 
 def test_traffic_cache_hit_skips_http(tmp_path):
@@ -435,9 +446,12 @@ def test_traffic_cache_hit_skips_http(tmp_path):
 
     cache = ProviderCache(tmp_path / "cache.db")
     traffic = CityTraffic("key", transport=httpx.MockTransport(handler), cache=cache)
-    traffic.route("上海")
-    traffic.route("上海")
+    first = traffic.route("上海")
+    second = traffic.route("上海")
     assert len(calls) == 1
+    assert second == first
+    assert second["summary"] == first["summary"]
+    assert second["fetched_at"] == first["fetched_at"]
 
 
 def test_events_cache_hit_uses_one_quota_unit(tmp_path):
@@ -455,10 +469,98 @@ def test_events_cache_hit_uses_one_quota_unit(tmp_path):
         cache=cache,
         quota=ledger,
     )
-    events.search("上海", "2026-12-05", "2026-12-07")
-    events.search("上海", "2026-12-05", "2026-12-07")
+    first = events.search("上海", "2026-12-05", "2026-12-07")
+    second = events.search("上海", "2026-12-05", "2026-12-07")
     assert len(calls) == 1
-    assert ledger.stats()["providers"][0]["used"] == 1
+    assert _provider_used(ledger, "serpapi") == 1
+    assert second == first
+    assert second["count"] == first["count"]
+    assert second["events"] == first["events"]
+    assert second["fetched_at"] == first["fetched_at"]
+
+
+def test_events_quota_exhausted_cold_cache_raises(tmp_path):
+    calls: list[str] = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(200, json={"events_results": []})
+
+    cache = ProviderCache(tmp_path / "cache.db")
+    ledger = QuotaLedger(tmp_path / "ops.db", budgets={"serpapi": 1})
+    ledger.reserve("serpapi")
+    events = CityEvents(
+        "key",
+        transport=httpx.MockTransport(handler),
+        cache=cache,
+        quota=ledger,
+    )
+    with pytest.raises(QuotaExhausted) as excinfo:
+        events.search("上海", "2026-12-05", "2026-12-07")
+    assert excinfo.value.retryable is False
+    assert excinfo.value.next_action == "本月额度已用完，可稍后重试或切换演示模式"
+    assert calls == []
+
+
+def test_events_fresh_cache_hit_skips_quota_reserve(tmp_path):
+    calls: list[str] = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(200, json={"events_results": []})
+
+    cache = ProviderCache(tmp_path / "cache.db")
+    ledger = QuotaLedger(tmp_path / "ops.db", budgets={"serpapi": 1})
+    events = CityEvents(
+        "key",
+        transport=httpx.MockTransport(handler),
+        cache=cache,
+        quota=ledger,
+    )
+    first = events.search("上海", "2026-12-05", "2026-12-07")
+    second = events.search("上海", "2026-12-05", "2026-12-07")
+    assert second == first
+    assert len(calls) == 1
+    assert _provider_used(ledger, "serpapi") == 1
+
+
+def test_events_stale_cache_served_when_quota_exhausted(tmp_path):
+    calls: list[str] = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(200, json={"events_results": []})
+
+    payload = {
+        "city": "上海",
+        "summary": "暂无活动数据",
+        "count": 0,
+        "events": [],
+        "source": "serpapi-google-events",
+        "fetched_at": "2026-11-30T00:00:00+00:00",
+    }
+    cache = ProviderCache(tmp_path / "cache.db")
+    key = CacheKey.build(
+        "serpapi-google-events",
+        "search",
+        {"city": "上海", "start": "2026-12-05", "end": "2026-12-07"},
+        version=CityEvents.cache_version,
+    )
+    cache.put(key, payload, ttl_s=0, stale_ttl_s=3600)
+    hit = cache.get(key)
+    assert hit is not None and hit.stale
+    ledger = QuotaLedger(tmp_path / "ops.db", budgets={"serpapi": 1})
+    ledger.reserve("serpapi")
+    events = CityEvents(
+        "key",
+        transport=httpx.MockTransport(handler),
+        cache=cache,
+        quota=ledger,
+    )
+    block = events.search("上海", "2026-12-05", "2026-12-07")
+    assert block == payload
+    assert calls == []
+    assert _provider_used(ledger, "serpapi") == 1
 
 
 def test_weather_cache_key_includes_dates(tmp_path):

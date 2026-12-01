@@ -53,6 +53,8 @@ class CityWeather(CachedAdapter):
     ``checkout`` covers ``checkin`` through ``checkout - 1 day``.
     """
 
+    # Bump cache_version whenever _fetch output shape/semantics change;
+    # cached payloads are already processed.
     provider_name = "open-meteo-weather"
     snapshot_source = "open-meteo-city"
     operations = ("forecast",)
@@ -152,6 +154,8 @@ class CityWeather(CachedAdapter):
 class CityTraffic(CachedAdapter):
     """Amap driving route: user origin (or the city's main station) → city centre."""
 
+    # Bump cache_version whenever _fetch output shape/semantics change;
+    # cached payloads are already processed.
     provider_name = "amap-traffic"
     snapshot_source = "amap-city"
     operations = ("route",)
@@ -276,6 +280,8 @@ class CityTraffic(CachedAdapter):
 class CityEvents(CachedAdapter):
     """Google Events via SerpApi at English city level."""
 
+    # Bump cache_version whenever _fetch output shape/semantics change;
+    # cached payloads are already processed.
     provider_name = "serpapi-google-events"
     snapshot_source = "serpapi-google-events-city"
     operations = ("search",)
