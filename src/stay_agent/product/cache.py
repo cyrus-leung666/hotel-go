@@ -227,6 +227,8 @@ class ProviderCache:
     A naive or missing (``NULL``/non-text) ``expires_at``/``stale_until`` is
     treated as corruption: that row is deleted and reported as a miss, while
     a naive ``_clock`` misconfiguration propagates instead of deleting rows.
+    A non-text ``payload_json`` (BLOB/``NULL`` written around the cache) is
+    likewise proven corrupt and self-healed away.
     """
 
     def __init__(
@@ -373,6 +375,9 @@ class ProviderCache:
                 self._delete_corrupt(conn, key.digest)
                 return None
             payload_json = row["payload_json"]
+            if not isinstance(payload_json, str):
+                self._delete_corrupt(conn, key.digest)
+                return None
             payload_sha = hashlib.sha256(
                 payload_json.encode("utf-8")
             ).hexdigest()

@@ -124,6 +124,25 @@ class CachedAdapter:
                 next_action=QUOTA_EXHAUSTED_NEXT_ACTION,
             )
 
+    def _parse_cached(
+        self,
+        key: CacheKey,
+        payload: dict[str, Any],
+        freshness: Freshness,
+        parse: Callable[[dict[str, Any], Freshness], T],
+    ) -> T:
+        """Parse a cache-sourced payload, evicting it when rejected.
+
+        Only ``SourceError``/``ValueError``/``TypeError``/``KeyError`` mark
+        the stored payload as unusable; unexpected parser failures propagate
+        without deleting the entry.
+        """
+        try:
+            return parse(payload, freshness)
+        except (SourceError, ValueError, TypeError, KeyError):
+            self.cache.delete(key)
+            raise
+
     def _cached(
         self,
         operation: str,
@@ -186,9 +205,11 @@ class CachedAdapter:
             )
             hit = self.cache.get(key)
             if hit is not None:
-                return parse(
+                return self._parse_cached(
+                    key,
                     hit.payload,
                     Freshness.CACHED if hit.fresh else Freshness.STALE,
+                    parse,
                 )
             self._reserve_or_raise(operation)
             payload = fetch_live()
@@ -198,9 +219,5 @@ class CachedAdapter:
                 ttl_s=self.cache_ttl_s,
                 stale_ttl_s=self.stale_ttl_s,
             )
-            return parse(payload, Freshness.LIVE)
-        try:
-            return parse(payload, Freshness(freshness))
-        except (SourceError, ValueError, TypeError, KeyError):
-            self.cache.delete(key)
-            raise
+            return self._parse_cached(key, payload, Freshness.LIVE, parse)
+        return self._parse_cached(key, payload, Freshness(freshness), parse)

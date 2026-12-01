@@ -674,6 +674,51 @@ def test_unparseable_payload_is_evicted_and_refetched(tmp_path):
         ADAPTER_REGISTRY.pop("probe-unparseable-payload", None)
 
 
+def test_degraded_backend_evicts_rejected_payloads(tmp_path):
+    calls: list[str] = []
+
+    try:
+        class RejectingProbe(CachedAdapter):
+            provider_name = "probe-degraded-unparseable"
+            snapshot_source = "probe-src"
+            operations = ("search",)
+            cache_ttl_s = 60
+
+            def search(self, value: str) -> tuple[str, str]:
+                def fetch() -> dict:
+                    calls.append(value)
+                    return {"value": value}
+
+                def parse(payload: dict, freshness) -> tuple[str, str]:
+                    raise ValueError("payload rejected")
+
+                return self._cached("search", {"value": value}, fetch, parse)
+
+        cache = ProviderCache(tmp_path / "cache.db")
+        key = CacheKey.build(
+            RejectingProbe.provider_name, "search", {"value": "上海"}
+        )
+        cache.put(key, {"value": "上海"}, ttl_s=0, stale_ttl_s=3600)
+        with cache._connect() as conn:
+            conn.execute("DROP TABLE cache_leases")
+        adapter = RejectingProbe(cache=cache)
+
+        # The degraded path serves the stale entry without a live fetch; the
+        # rejected payload must be evicted before the parse error propagates.
+        with pytest.raises(ValueError):
+            adapter.search("上海")
+        assert calls == []
+        assert cache.stats()["entries"] == 0
+
+        # Still degraded and now cold: fetch live, cache, reject, evict again.
+        with pytest.raises(ValueError):
+            adapter.search("上海")
+        assert calls == ["上海"]
+        assert cache.stats()["entries"] == 0
+    finally:
+        ADAPTER_REGISTRY.pop("probe-degraded-unparseable", None)
+
+
 def test_every_registered_adapter_serves_second_call_from_cache(tmp_path):
     import stay_agent.product.service  # noqa: F401 - imports every adapter
 

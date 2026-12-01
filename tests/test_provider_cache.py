@@ -96,6 +96,26 @@ def test_corrupt_payload_self_heals(tmp_path):
     assert row is None
 
 
+def test_non_text_payload_is_treated_as_corrupt_and_removed(tmp_path):
+    # A BLOB payload (external writer/corruption) must self-heal rather than
+    # escaping as an AttributeError on ``.encode``.
+    cache = ProviderCache(tmp_path / "cache.db")
+    key = _key()
+    cache.put(key, {"ok": True}, ttl_s=3600, stale_ttl_s=3600)
+    with cache._connect() as conn:
+        conn.execute(
+            "UPDATE cache_entries SET payload_json = X'00' WHERE key_hash=?",
+            (key.digest,),
+        )
+    assert cache.get(key) is None
+    with cache._connect() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM cache_entries WHERE key_hash=?",
+            (key.digest,),
+        ).fetchone()
+    assert row["n"] == 0
+
+
 def test_oversize_payload_is_rejected(tmp_path):
     cache = ProviderCache(tmp_path / "cache.db")
     key = _key()
@@ -183,6 +203,49 @@ def test_transient_backend_error_does_not_delete_entry(tmp_path, monkeypatch):
 
     monkeypatch.setattr(cache, "_connect", fail_connect)
     assert cache.get(key) is None
+
+    monkeypatch.setattr(cache, "_connect", original)
+    hit = cache.get(key)
+    assert hit is not None and hit.fresh
+    assert hit.payload == {"ok": True}
+
+
+class _SelectFailConnection:
+    """Connection proxy that fails only ``SELECT`` statements."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def execute(self, sql: str, *args):
+        if sql.lstrip().upper().startswith("SELECT"):
+            raise sqlite3.OperationalError("disk I/O error")
+        return self._conn.execute(sql, *args)
+
+    def close(self) -> None:
+        self._conn.close()
+
+
+def test_select_failure_is_miss_and_preserves_entry(tmp_path, monkeypatch):
+    cache = ProviderCache(tmp_path / "cache.db")
+    key = _key()
+    cache.put(key, {"ok": True}, ttl_s=3600, stale_ttl_s=3600)
+    original = cache._connect
+    monkeypatch.setattr(
+        cache,
+        "_connect",
+        lambda *args, **kwargs: _SelectFailConnection(
+            original(*args, **kwargs)
+        ),
+    )
+
+    assert cache.get(key) is None
+
+    with original() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM cache_entries WHERE key_hash=?",
+            (key.digest,),
+        ).fetchone()
+    assert row["n"] == 1  # a read failure must not issue a DELETE
 
     monkeypatch.setattr(cache, "_connect", original)
     hit = cache.get(key)
