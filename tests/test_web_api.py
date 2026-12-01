@@ -283,3 +283,40 @@ def test_usage_endpoint_shape(tmp_path):
     assert {item["provider"] for item in body["providers"]} >= {"serpapi", "deepseek"}
     assert body["daily"]["research"]["cap"] == 30
     assert "entries" in body["cache"]
+    assert body["degraded"] is False
+    # Reading usage for a missing database must not create it as a side effect.
+    assert not (tmp_path / "ops.db").exists()
+
+
+def test_usage_degrades_on_corrupt_db(tmp_path):
+    corrupt = tmp_path / "ops.db"
+    corrupt.write_bytes(b"not a database")
+    client, _ = _client(tmp_path, cache_db_path=corrupt)
+    with client:
+        response = client.get("/api/usage")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["degraded"] is True
+    providers = {item["provider"] for item in body["providers"]}
+    assert {"serpapi", "deepseek"} <= providers
+    assert body["cache"] == {"entries": 0, "fresh": 0, "stale": 0}
+
+
+def test_live_preflight_returns_503_on_corrupt_db(tmp_path):
+    corrupt = tmp_path / "ops.db"
+    corrupt.write_bytes(b"not a database")
+    client, _ = _client(
+        tmp_path,
+        web_data_source="live",
+        web_fake_llm=True,
+        serpapi_api_key="test",
+        cache_db_path=corrupt,
+        serpapi_quota_sync=False,
+        research_daily_cap=5,
+    )
+    with client:
+        response = client.post("/api/trips/research?source=live", json=_brief())
+    assert response.status_code == 503
+    body = response.json()
+    assert body["error"] == "quota_unavailable"
+    assert body["next_action"]

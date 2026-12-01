@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import sqlite3
 import time
 from contextlib import asynccontextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
@@ -36,6 +38,10 @@ from .contracts import (
 from .jobs import TERMINAL_EVENT_TYPES, JobRunner
 from .settings import cors_origins, web_settings
 from .store import JobRecord, JobStore
+
+logger = logging.getLogger(__name__)
+
+_EMPTY_CACHE_STATS = {"entries": 0, "fresh": 0, "stale": 0}
 
 FALLBACK_BRIEF = {
     "city": "上海",
@@ -99,6 +105,54 @@ def _validate_brief(payload: Any, settings: Settings) -> TripBrief:
         ) from exc
 
 
+def _empty_usage_stats(settings: Settings) -> dict[str, Any]:
+    """Usage shape with zero counters, derived from configured budgets."""
+    budgets = {
+        "serpapi": int(settings.serpapi_monthly_budget),
+        "bocha": int(settings.bocha_monthly_budget),
+    }
+    cost_budgets = {"deepseek": float(settings.deepseek_monthly_budget_cny)}
+    return {
+        "period": datetime.now(timezone.utc).strftime("%Y-%m"),
+        "providers": [
+            {
+                "provider": name,
+                "used": 0,
+                "budget": budgets.get(name),
+                "cost_cny": 0.0,
+                "budget_cny": cost_budgets.get(name),
+            }
+            for name in sorted(set(budgets) | set(cost_budgets))
+        ],
+        "daily": {
+            "research": {"used": 0, "cap": int(settings.research_daily_cap)}
+        },
+        "synced_at": None,
+    }
+
+
+def _usage_snapshot(
+    settings: Settings,
+) -> tuple[dict[str, Any], dict[str, int], bool]:
+    """Read usage/cache stats without creating or 500ing on the database.
+
+    Returns ``(stats, cache_stats, degraded)``. A missing database is simply
+    empty usage and is never created here. If it exists but cannot be read
+    (corrupt, locked, or otherwise unusable), the snapshot degrades to empty
+    zeros with ``degraded=True`` instead of raising ``sqlite3.Error``.
+    """
+    path = settings.cache_db_path
+    if not path.exists():
+        return _empty_usage_stats(settings), dict(_EMPTY_CACHE_STATS), False
+    try:
+        stats = QuotaLedger.from_settings(settings).stats()
+        cache_stats = ProviderCache(path).stats()
+    except (sqlite3.Error, OSError) as exc:
+        logger.warning("usage snapshot degraded: %s", type(exc).__name__)
+        return _empty_usage_stats(settings), dict(_EMPTY_CACHE_STATS), True
+    return stats, cache_stats, False
+
+
 def _preflight_live(settings: Settings) -> None:
     if settings.data_source != "live":
         return
@@ -116,8 +170,22 @@ def _preflight_live(settings: Settings) -> None:
                 "next_action": "配置 .env 后重启，或使用 STAY_WEB_DATA_SOURCE=replay",
             },
         )
-    ledger = QuotaLedger.from_settings(settings)
-    if ledger.reserve_daily("research") != QuotaDecision.ALLOW:
+    try:
+        ledger = QuotaLedger.from_settings(settings)
+        decision = ledger.reserve_daily("research")
+    except (sqlite3.Error, OSError) as exc:
+        logger.warning(
+            "live preflight quota storage unavailable: %s", type(exc).__name__
+        )
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "quota_unavailable",
+                "message": "配额存储暂不可用",
+                "next_action": "检查 STAY_CACHE_DB_PATH 的数据库文件，或切换到演示快照模式",
+            },
+        ) from exc
+    if decision != QuotaDecision.ALLOW:
         raise HTTPException(
             status_code=429,
             detail={
@@ -248,13 +316,9 @@ def create_app(
 
     @app.get("/api/usage", response_model=UsageResponse)
     def usage(request: Request) -> UsageResponse:
+        """Usage dashboard data; ``degraded`` flags an unreadable database."""
         current: Settings = request.app.state.settings
-        ledger = QuotaLedger.from_settings(current)
-        stats = ledger.stats()
-        if current.cache_db_path.exists():
-            cache_stats = ProviderCache(current.cache_db_path).stats()
-        else:
-            cache_stats = {"entries": 0, "fresh": 0, "stale": 0}
+        stats, cache_stats, degraded = _usage_snapshot(current)
         return UsageResponse(
             period=stats["period"],
             providers=[UsageProvider(**item) for item in stats["providers"]],
@@ -263,13 +327,18 @@ def create_app(
             },
             cache=UsageCache(**cache_stats),
             synced_at=stats["synced_at"],
+            degraded=degraded,
         )
 
     @app.post(
         "/api/trips/research",
         status_code=202,
         response_model=ResearchAccepted,
-        responses={400: {"model": ErrorResponse}},
+        responses={
+            400: {"model": ErrorResponse},
+            429: {"model": ErrorResponse},
+            503: {"model": ErrorResponse},
+        },
     )
     def start_research(
         payload: dict[str, Any],

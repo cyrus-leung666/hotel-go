@@ -157,3 +157,6 @@ class UsageResponse(BaseModel):
     daily: dict[str, UsageDaily]
     cache: UsageCache
     synced_at: str | None = None
+    # True when the quota/cache database exists but could not be read: the
+    # remaining fields are then an empty snapshot rather than a 500.
+    degraded: bool = False
