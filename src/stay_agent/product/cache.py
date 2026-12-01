@@ -142,6 +142,18 @@ CREATE TABLE IF NOT EXISTS cache_leases (
 );
 """
 
+_SQLITE_BUSY = getattr(sqlite3, "SQLITE_BUSY", 5)
+_SQLITE_LOCKED = getattr(sqlite3, "SQLITE_LOCKED", 6)
+
+
+def _is_busy_locked_error(exc: sqlite3.OperationalError) -> bool:
+    """True for SQLITE_BUSY/SQLITE_LOCKED, including extended result codes."""
+    code = getattr(exc, "sqlite_errorcode", None)
+    if isinstance(code, int) and (code & 0xFF) in (_SQLITE_BUSY, _SQLITE_LOCKED):
+        return True
+    message = str(exc).lower()
+    return "locked" in message or "busy" in message
+
 
 @dataclass(frozen=True)
 class CacheHit:
@@ -194,10 +206,10 @@ class ProviderCache:
         self._overflow_lock = threading.Lock()
         self._init_schema()
 
-    def _connect(self) -> sqlite3.Connection:
+    def _connect(self, *, busy_timeout_ms: int = 5000) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, timeout=5.0, isolation_level=None)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA busy_timeout=5000")
+        conn.execute(f"PRAGMA busy_timeout={int(busy_timeout_ms)}")
         return conn
 
     def _now(self) -> datetime:
@@ -348,7 +360,9 @@ class ProviderCache:
     def _try_lease(self, key_hash: str, owner: str) -> bool:
         now = self._now()
         expires = (now + timedelta(seconds=self.lease_ttl_s)).isoformat()
-        conn = self._connect()
+        # Short busy timeout: a contended lease attempt must not stall past
+        # the caller's wait budget; the poll loop handles retries.
+        conn = self._connect(busy_timeout_ms=100)
         try:
             conn.execute("BEGIN IMMEDIATE")
             conn.execute(
@@ -365,6 +379,14 @@ class ProviderCache:
                 return False
             conn.execute("COMMIT")
             return True
+        except sqlite3.OperationalError as exc:
+            if not _is_busy_locked_error(exc):
+                raise
+            try:
+                conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            return False
         finally:
             conn.close()
 
@@ -379,21 +401,35 @@ class ProviderCache:
             conn.close()
 
     @contextmanager
-    def single_flight(self, key: CacheKey) -> Iterator[bool]:
-        """Hold a per-key process lock plus a cross-process SQLite lease."""
+    def single_flight(
+        self, key: CacheKey, wait_s: float | None = None
+    ) -> Iterator[bool]:
+        """Hold a per-key process lock plus a cross-process SQLite lease.
+
+        ``wait_s`` bounds both the process lock and the lease poll; ``None``
+        uses ``lease_wait_s``. A zero budget tries each once without waiting.
+        """
+        budget = self.lease_wait_s if wait_s is None else wait_s
+        deadline = time.monotonic() + max(0.0, budget)
         lock = self._lock_for(key.digest)
-        with lock:
+        remaining = deadline - time.monotonic()
+        if not lock.acquire(timeout=max(0.0, remaining)):
+            yield False
+            return
+        try:
             owner = f"{os.getpid()}:{threading.get_ident()}:{uuid.uuid4().hex}"
-            deadline = time.monotonic() + self.lease_wait_s
             while not self._try_lease(key.digest, owner):
-                if time.monotonic() >= deadline:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
                     yield False
                     return
-                time.sleep(0.05)
+                time.sleep(min(0.05, remaining))
             try:
                 yield True
             finally:
                 self._release_lease(key.digest, owner)
+        finally:
+            lock.release()
 
     def resolve(
         self,
@@ -408,7 +444,10 @@ class ProviderCache:
         hit = self.get(key)
         if hit is not None and hit.fresh:
             return hit.payload, "cached"
-        with self.single_flight(key) as acquired:
+        # Stale-while-revalidate: never block a waiter when stale data is
+        # available; try the refresh once and otherwise serve the stale hit.
+        wait_s = 0.0 if hit is not None and hit.stale else None
+        with self.single_flight(key, wait_s=wait_s) as acquired:
             hit = self.get(key)
             if hit is not None and hit.fresh:
                 return hit.payload, "cached"
