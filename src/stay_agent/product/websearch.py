@@ -9,11 +9,12 @@ from ..sources.base import (
     SnapshotStore,
     SourceError,
     fetch_json,
-    record_or_replay,
-    snapshot_key,
     utc_now,
 )
+from .adapters.base import CachedAdapter
+from .cache import ProviderCache
 from .models import WebResult
+from .quota import QuotaLedger
 
 
 class WebSearchProvider(Protocol):
@@ -22,8 +23,14 @@ class WebSearchProvider(Protocol):
     ) -> list[WebResult]: ...
 
 
-class BochaSearch:
+class BochaSearch(CachedAdapter):
     """博查 Web Search (POST /v1/web-search)."""
+
+    provider_name = "bocha"
+    snapshot_source = "bocha"
+    operations = ("web-search",)
+    cache_ttl_s = 24 * 3600
+    quota_provider = "bocha"
 
     def __init__(
         self,
@@ -31,13 +38,16 @@ class BochaSearch:
         *,
         base_url: str = "https://api.bocha.cn",
         store: SnapshotStore | None = None,
+        cache: ProviderCache | None = None,
+        quota: QuotaLedger | None = None,
+        cache_mode: str = "live",
         transport: httpx.BaseTransport | None = None,
         timeout_s: float = 20.0,
         retries: int = 1,
     ) -> None:
+        super().__init__(store=store, cache=cache, quota=quota, cache_mode=cache_mode)
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
-        self.store = store
         self.transport = transport
         self.timeout_s = timeout_s
         self.retries = retries
@@ -50,11 +60,12 @@ class BochaSearch:
         freshness: str = "noLimit",
     ) -> list[WebResult]:
         args = {"query": query, "count": count, "freshness": freshness}
-        key = snapshot_key("bocha", "web-search", args)
-        payload = record_or_replay(
-            self.store, key, lambda: self._fetch(query, count, freshness)
+        return self._cached(
+            "web-search",
+            args,
+            lambda: self._fetch(query, count, freshness),
+            lambda payload, _: self._parse(payload, query, count),
         )
-        return self._parse(payload, query, count)
 
     def _fetch(self, query: str, count: int, freshness: str) -> dict[str, Any]:
         if not self.api_key:

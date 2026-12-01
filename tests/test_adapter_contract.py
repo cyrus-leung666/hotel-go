@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import inspect
+import socket
 
+import httpx
 import pytest
 
 from stay_agent.product.adapters.base import ADAPTER_REGISTRY, CachedAdapter
@@ -11,7 +13,11 @@ from stay_agent.product.cache import (
     CacheWaitTimeout,
     ProviderCache,
 )
+from stay_agent.product.context import CityEvents, CityTraffic, CityWeather
+from stay_agent.product.hotels import SerpApiGoogleHotels
+from stay_agent.product.pagefetch import ArticleFetcher
 from stay_agent.product.quota import QuotaDecision, QuotaExhausted, QuotaLedger
+from stay_agent.product.websearch import BochaSearch
 
 EXPECTED = {
     "serpapi-google-hotels",
@@ -31,6 +37,54 @@ def _provider_used(ledger: QuotaLedger, provider: str) -> int:
         for item in ledger.stats()["providers"]
         if item["provider"] == provider
     )
+
+
+class _CountingCache:
+    """ProviderCache proxy that counts ``resolve`` calls."""
+
+    def __init__(self, inner: ProviderCache) -> None:
+        self.inner = inner
+        self.resolves = 0
+
+    def resolve(self, *args, **kwargs):
+        self.resolves += 1
+        return self.inner.resolve(*args, **kwargs)
+
+
+def _public_resolver(host, port):
+    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+
+
+def _json_transport(payload: dict):
+    def factory(calls: list[str]) -> httpx.MockTransport:
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls.append(str(request.url))
+            return httpx.Response(200, json=payload)
+
+        return httpx.MockTransport(handler)
+
+    return factory
+
+
+def _article_transport():
+    html = (
+        "<html><head><title>攻略</title></head><body><article>"
+        + "上海旅游" * 50
+        + "</article></body></html>"
+    )
+
+    def factory(calls: list[str]) -> httpx.MockTransport:
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls.append(str(request.url))
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html; charset=utf-8"},
+                text=html,
+            )
+
+        return httpx.MockTransport(handler)
+
+    return factory
 
 
 class _SearchProbe:
@@ -392,3 +446,140 @@ def test_cache_wait_timeout_propagates_unchanged():
         assert excinfo.value is timeout
     finally:
         ADAPTER_REGISTRY.pop("probe-cache-timeout", None)
+
+
+def test_every_registered_adapter_serves_second_call_from_cache(tmp_path):
+    import stay_agent.product.service  # noqa: F401 - imports every adapter
+
+    ledger = QuotaLedger(
+        tmp_path / "ops.db", budgets={"serpapi": 10, "bocha": 10}
+    )
+    inner_cache = ProviderCache(tmp_path / "cache.db")
+
+    def hotels_runner(transport, cache):
+        adapter = SerpApiGoogleHotels(
+            "key", transport=transport, cache=cache, quota=ledger
+        )
+        return adapter, lambda: adapter.search(
+            "上海", "2026-12-05", "2026-12-07"
+        )
+
+    def weather_runner(transport, cache):
+        adapter = CityWeather(
+            transport=transport, cache=cache, quota=ledger
+        )
+        return adapter, lambda: adapter.fetch(
+            "上海", "2026-12-05", "2026-12-07"
+        )
+
+    def traffic_runner(transport, cache):
+        adapter = CityTraffic(
+            "key", transport=transport, cache=cache, quota=ledger
+        )
+        return adapter, lambda: adapter.route("上海")
+
+    def events_runner(transport, cache):
+        adapter = CityEvents(
+            "key", transport=transport, cache=cache, quota=ledger
+        )
+        return adapter, lambda: adapter.search(
+            "上海", "2026-12-05", "2026-12-07"
+        )
+
+    def bocha_runner(transport, cache):
+        adapter = BochaSearch(
+            "key", transport=transport, cache=cache, quota=ledger
+        )
+        return adapter, lambda: adapter.search("上海 酒店")
+
+    def article_runner(transport, cache):
+        adapter = ArticleFetcher(
+            transport=transport, resolver=_public_resolver, cache=cache
+        )
+        return adapter, lambda: adapter.fetch("https://example.com/a")
+
+    entries = [
+        (
+            "serpapi-google-hotels",
+            _json_transport(
+                {
+                    "properties": [
+                        {
+                            "name": "测试酒店",
+                            "rate_per_night": {"extracted_lowest": 688},
+                            "property_token": "tok-1",
+                            "overall_rating": 4.6,
+                            "reviews": 100,
+                        }
+                    ]
+                }
+            ),
+            hotels_runner,
+        ),
+        (
+            "open-meteo-weather",
+            _json_transport(
+                {
+                    "daily": {
+                        "time": ["2026-12-05"],
+                        "weather_code": [1],
+                        "temperature_2m_max": [20],
+                        "temperature_2m_min": [12],
+                        "precipitation_sum": [0],
+                    }
+                }
+            ),
+            weather_runner,
+        ),
+        (
+            "amap-traffic",
+            _json_transport(
+                {
+                    "status": "1",
+                    "route": {
+                        "paths": [
+                            {
+                                "distance": "1000",
+                                "duration": "600",
+                                "traffic_lights": "1",
+                            }
+                        ]
+                    },
+                }
+            ),
+            traffic_runner,
+        ),
+        (
+            "serpapi-google-events",
+            _json_transport({"events_results": []}),
+            events_runner,
+        ),
+        (
+            "bocha",
+            _json_transport(
+                {"code": 200, "data": {"webPages": {"value": []}}}
+            ),
+            bocha_runner,
+        ),
+        ("article", _article_transport(), article_runner),
+    ]
+
+    cases = {}
+    for name, transport_factory, runner in entries:
+        requests: list[str] = []
+        cache = _CountingCache(inner_cache)
+        adapter, invoke = runner(transport_factory(requests), cache)
+        assert type(adapter) is ADAPTER_REGISTRY[name]
+        invoke()
+        invoke()
+        assert len(requests) == 1, name
+        assert cache.resolves == 2, name
+        cases[name] = adapter
+
+    assert set(cases) == set(ADAPTER_REGISTRY) == EXPECTED
+
+    used = {
+        item["provider"]: item["used"]
+        for item in ledger.stats()["providers"]
+    }
+    assert used == {"serpapi": 2, "bocha": 1}

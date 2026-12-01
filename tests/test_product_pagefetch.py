@@ -5,6 +5,7 @@ import httpx
 import pytest
 
 from stay_agent.product import pagefetch
+from stay_agent.product.cache import ProviderCache
 from stay_agent.product.pagefetch import ArticleFetcher
 from stay_agent.sources.base import SourceError
 
@@ -329,3 +330,49 @@ def test_ensure_public_peer_accepts_public():
 def test_ensure_public_peer_without_stream():
     fetcher = ArticleFetcher(resolver=_public_resolver)
     fetcher._ensure_public_peer(httpx.Response(200))
+
+
+def test_article_cache_hit_skips_http(tmp_path):
+    calls: list[str] = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/html; charset=utf-8"},
+            text="<html><head><title>攻略</title></head><body><article>" + "上海旅游" * 50 + "</article></body></html>",
+        )
+
+    cache = ProviderCache(tmp_path / "cache.db")
+    fetcher = ArticleFetcher(
+        transport=httpx.MockTransport(handler),
+        resolver=_public_resolver,
+        cache=cache,
+    )
+    first = fetcher.fetch("https://example.com/a")
+    second = fetcher.fetch("https://example.com/a")
+    assert len(calls) == 1
+    assert first.text == second.text
+    assert second.fetched_at == first.fetched_at
+
+
+def test_article_cache_key_includes_url(tmp_path):
+    calls: list[str] = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/html; charset=utf-8"},
+            text="<html><head><title>攻略</title></head><body><article>" + "上海旅游" * 50 + "</article></body></html>",
+        )
+
+    cache = ProviderCache(tmp_path / "cache.db")
+    fetcher = ArticleFetcher(
+        transport=httpx.MockTransport(handler),
+        resolver=_public_resolver,
+        cache=cache,
+    )
+    fetcher.fetch("https://example.com/a")
+    fetcher.fetch("https://example.com/b")
+    assert len(calls) == 2

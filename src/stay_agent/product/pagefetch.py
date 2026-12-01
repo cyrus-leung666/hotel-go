@@ -3,7 +3,7 @@ from __future__ import annotations
 import ipaddress
 import re
 import socket
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from html import unescape
 from typing import Callable
 from urllib.parse import urljoin, urlparse
@@ -12,6 +12,9 @@ import httpx
 import trafilatura
 
 from ..sources.base import SourceError, utc_now
+from .adapters.base import CachedAdapter
+from .cache import ProviderCache
+from .quota import QuotaLedger
 
 Resolver = Callable[[str, int | None], list[tuple]]
 
@@ -28,8 +31,13 @@ class PageText:
     final_url: str = ""
 
 
-class ArticleFetcher:
+class ArticleFetcher(CachedAdapter):
     """Fetch one public HTML page and extract readable text (SSRF-safe)."""
+
+    provider_name = "article"
+    snapshot_source = "article-page"
+    operations = ("fetch",)
+    cache_ttl_s = 24 * 3600
 
     MAX_BYTES = 2_000_000
     MAX_REDIRECTS = 3
@@ -42,13 +50,25 @@ class ArticleFetcher:
         resolver: Resolver = socket.getaddrinfo,
         timeout_s: float = 10.0,
         max_bytes: int = MAX_BYTES,
+        cache: ProviderCache | None = None,
+        quota: QuotaLedger | None = None,
+        cache_mode: str = "live",
     ) -> None:
+        super().__init__(cache=cache, quota=quota, cache_mode=cache_mode)
         self.transport = transport
         self.resolver = resolver
         self.timeout_s = timeout_s
         self.max_bytes = max_bytes
 
     def fetch(self, url: str) -> PageText:
+        return self._cached(
+            "fetch",
+            {"url": url},
+            lambda: asdict(self._fetch_live(url)),
+            lambda payload, _freshness: PageText(**payload),
+        )
+
+    def _fetch_live(self, url: str) -> PageText:
         original_url = url
         current = url
         for _ in range(self.MAX_REDIRECTS + 1):

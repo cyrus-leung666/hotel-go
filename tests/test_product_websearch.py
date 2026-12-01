@@ -4,6 +4,8 @@ import json
 import httpx
 import pytest
 
+from stay_agent.product.cache import ProviderCache
+from stay_agent.product.quota import QuotaLedger
 from stay_agent.product.websearch import BochaSearch
 from stay_agent.sources.base import SnapshotStore, SourceError
 
@@ -162,3 +164,42 @@ def test_bocha_retries_rate_limit_once():
 
     assert len(results) == 1
     assert calls["count"] == 2
+
+
+def test_bocha_cache_hit_skips_http(tmp_path):
+    calls: list[str] = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(200, json={"code": 200, "data": {"webPages": {"value": []}}})
+
+    cache = ProviderCache(tmp_path / "cache.db")
+    ledger = QuotaLedger(tmp_path / "ops.db", budgets={"bocha": 10})
+    search = BochaSearch(
+        "key",
+        transport=httpx.MockTransport(handler),
+        cache=cache,
+        quota=ledger,
+    )
+    search.search("上海 酒店")
+    search.search("上海 酒店")
+    assert len(calls) == 1
+    assert ledger.stats()["providers"][0]["used"] == 1
+
+
+def test_bocha_cache_key_includes_query(tmp_path):
+    calls: list[str] = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(200, json={"code": 200, "data": {"webPages": {"value": []}}})
+
+    cache = ProviderCache(tmp_path / "cache.db")
+    search = BochaSearch(
+        "key",
+        transport=httpx.MockTransport(handler),
+        cache=cache,
+    )
+    search.search("上海 酒店")
+    search.search("上海 景点")
+    assert len(calls) == 2
