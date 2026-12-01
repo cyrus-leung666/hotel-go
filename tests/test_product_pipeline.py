@@ -540,3 +540,44 @@ def test_quota_exhausted_step_keeps_specific_next_action():
     assert result.status == "failed"
     assert result.retryable is False
     assert result.next_action == "本月额度已用完，可稍后重试或切换演示模式"
+
+
+def test_hotel_quota_failure_preserves_specific_next_action():
+    from stay_agent.product.quota import QuotaExhausted
+
+    message = "本月额度已用完，可稍后重试或切换演示模式"
+
+    class QuotaHotels:
+        def search(self, city, checkin, checkout, **kwargs):
+            raise QuotaExhausted("serpapi", next_action=message)
+
+    events = []
+    outcome = run_research(
+        _brief(), hotels=QuotaHotels(), llm=None, on_event=events.append
+    )
+
+    assert outcome.status == "failed"
+    assert outcome.card is None
+    assert outcome.next_action == message
+    assert outcome.steps[0].next_action == message
+    failed = [event for event in events if event["type"] == "research_failed"]
+    assert failed
+    assert failed[0]["next_action"] == message
+
+
+def test_source_error_declared_retryable_wins_over_markers():
+    from stay_agent.product.pipeline import _is_retryable
+
+    class DeclaredRetryable(SourceError):
+        retryable = True
+
+    assert _is_retryable(DeclaredRetryable("invalid api key")) is True
+
+
+def test_source_error_declared_non_retryable_wins_over_neutral_message():
+    from stay_agent.product.pipeline import _is_retryable
+
+    class DeclaredTerminal(SourceError):
+        retryable = False
+
+    assert _is_retryable(DeclaredTerminal("temporary network glitch")) is False

@@ -313,7 +313,7 @@ def run_research(
         if hotel_step.status != "ok":
             error = f"酒店价格不可用：{hotel_step.error}"
             retryable = hotel_step.retryable
-            next_action = _next_action(retryable)
+            next_action = hotel_step.next_action or _next_action(retryable)
         else:
             error = "酒店价格不可用：未找到候选酒店"
             retryable = False

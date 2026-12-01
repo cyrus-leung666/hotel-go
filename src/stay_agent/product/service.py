@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import date
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from ..config import Settings
 from ..llm import DeepSeekClient
@@ -97,7 +97,9 @@ class ResearchService:
         self.store = store
         self.cache: ProviderCache | None = None
         self.quota: QuotaLedger | None = None
-        self.cache_mode = "bypass" if settings.record_snapshot else "live"
+        self.cache_mode: Literal["live", "bypass"] = (
+            "bypass" if settings.record_snapshot else "live"
+        )
         if settings.data_source == "live":
             self.quota = QuotaLedger.from_settings(settings)
             if settings.cache_enabled and not settings.record_snapshot:
@@ -249,7 +251,12 @@ class ResearchService:
             and llm is not None
             and outcome.card is not None
         ):
-            self.quota.record_cost("deepseek", outcome.card.cost_cny)
+            # Post-hoc accounting: a locked DB or a bad cost value must not
+            # discard an already-paid card.
+            try:
+                self.quota.record_cost("deepseek", outcome.card.cost_cny)
+            except Exception:  # noqa: BLE001 - cost tracking is best-effort
+                logger.warning("failed to record deepseek cost", exc_info=True)
         # Missing optional live providers are disabled in __init__; record the
         # gap so a card with no web/traffic context is never reported ready.
         missing: list[tuple[str, str]] = []
