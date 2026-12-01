@@ -9,6 +9,10 @@ from stay_agent.product.cache import ProviderCache
 from stay_agent.product.pagefetch import ArticleFetcher
 from stay_agent.sources.base import SourceError
 
+# Distinct value a re-stamping cache hit would emit; the first fetch runs
+# before this is patched in, so a genuine cache hit must not contain it.
+SENTINEL_FETCHED_AT = "2099-01-01T00:00:00+00:00"
+
 
 def _public_resolver(host, port):
     return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
@@ -332,8 +336,13 @@ def test_ensure_public_peer_without_stream():
     fetcher._ensure_public_peer(httpx.Response(200))
 
 
-def test_article_cache_hit_skips_http(tmp_path):
+def test_article_cache_hit_skips_http(tmp_path, monkeypatch):
     calls: list[str] = []
+    resolver_calls: list[str] = []
+
+    def counting_resolver(host, port):
+        resolver_calls.append(host)
+        return _public_resolver(host, port)
 
     def handler(request):
         calls.append(str(request.url))
@@ -346,14 +355,18 @@ def test_article_cache_hit_skips_http(tmp_path):
     cache = ProviderCache(tmp_path / "cache.db")
     fetcher = ArticleFetcher(
         transport=httpx.MockTransport(handler),
-        resolver=_public_resolver,
+        resolver=counting_resolver,
         cache=cache,
     )
     first = fetcher.fetch("https://example.com/a")
+    original_fetched_at = first.fetched_at
+    monkeypatch.setattr(pagefetch, "utc_now", lambda: SENTINEL_FETCHED_AT)
     second = fetcher.fetch("https://example.com/a")
     assert len(calls) == 1
+    assert len(resolver_calls) == 1
     assert first.text == second.text
-    assert second.fetched_at == first.fetched_at
+    assert second.fetched_at == first.fetched_at == original_fetched_at
+    assert second.fetched_at != SENTINEL_FETCHED_AT
 
 
 def test_article_cache_key_includes_url(tmp_path):

@@ -89,24 +89,42 @@ class BochaSearch(CachedAdapter):
         code = payload.get("code")
         if str(code) != "200":
             raise SourceError(f"bocha error {code}: {payload.get('msg')}")
-        return payload
+        # Validate before returning so a malformed 200 response is never
+        # written to the provider cache (which would poison it for 24h).
+        self._validate_shape(payload)
+        return {**payload, "_stay_fetched_at": utc_now()}
+
+    @staticmethod
+    def _validate_shape(payload: dict[str, Any]) -> None:
+        data = payload.get("data")
+        if data is not None and not isinstance(data, dict):
+            raise SourceError("unexpected bocha response: data is not an object")
+        if data is None:
+            return
+        web_pages = data.get("webPages")
+        if web_pages is not None and not isinstance(web_pages, dict):
+            raise SourceError("unexpected bocha response: webPages is not an object")
+        if web_pages is None:
+            return
+        values = web_pages.get("value")
+        if values is not None and not isinstance(values, list):
+            raise SourceError("unexpected bocha response: webPages.value is not a list")
 
     def _parse(self, payload: dict[str, Any], query: str, count: int) -> list[WebResult]:
+        self._validate_shape(payload)
         data = payload.get("data")
         if data is None:
             return []
-        if not isinstance(data, dict):
-            raise SourceError("unexpected bocha response: data is not an object")
         web_pages = data.get("webPages")
         if web_pages is None:
             return []
-        if not isinstance(web_pages, dict):
-            raise SourceError("unexpected bocha response: webPages is not an object")
         values = web_pages.get("value")
         if values is None:
             return []
-        if not isinstance(values, list):
-            raise SourceError("unexpected bocha response: webPages.value is not a list")
+        # Non-hotel providers must keep the original fetch timestamp across
+        # cache/stale hits (design §6); older snapshots lack the private key
+        # and fall back to the current time.
+        fetched_at = payload.get("_stay_fetched_at") or utc_now()
         results: list[WebResult] = []
         for item in values:
             if len(results) >= count:
@@ -127,7 +145,7 @@ class BochaSearch(CachedAdapter):
                     summary=str(item.get("summary") or ""),
                     site_name=str(item.get("siteName") or ""),
                     published_at=str(item.get("datePublished") or ""),
-                    fetched_at=utc_now(),
+                    fetched_at=fetched_at,
                     query=query,
                 )
             )

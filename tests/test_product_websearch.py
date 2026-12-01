@@ -28,6 +28,18 @@ PAYLOAD = {
     },
 }
 
+# Distinct value a re-stamping cache hit would emit; the first fetch runs
+# before this is patched in, so a genuine cache hit must not contain it.
+SENTINEL_FETCHED_AT = "2099-01-01T00:00:00+00:00"
+
+
+def _provider_used(ledger: QuotaLedger, provider: str) -> int:
+    return next(
+        item["used"]
+        for item in ledger.stats()["providers"]
+        if item["provider"] == provider
+    )
+
 
 def test_bocha_parses_results():
     def handler(request: httpx.Request) -> httpx.Response:
@@ -184,7 +196,48 @@ def test_bocha_cache_hit_skips_http(tmp_path):
     search.search("上海 酒店")
     search.search("上海 酒店")
     assert len(calls) == 1
-    assert ledger.stats()["providers"][0]["used"] == 1
+    assert _provider_used(ledger, "bocha") == 1
+
+
+def test_bocha_cache_hit_preserves_fetched_at(tmp_path, monkeypatch):
+    def handler(request):
+        return httpx.Response(200, json=PAYLOAD)
+
+    cache = ProviderCache(tmp_path / "cache.db")
+    search = BochaSearch(
+        "test-key", transport=httpx.MockTransport(handler), cache=cache
+    )
+    first = search.search("上海 酒店", count=2)
+    assert first
+    original_fetched_at = first[0].fetched_at
+    monkeypatch.setattr(
+        "stay_agent.product.websearch.utc_now", lambda: SENTINEL_FETCHED_AT
+    )
+    second = search.search("上海 酒店", count=2)
+    assert second == first
+    assert second[0].fetched_at == original_fetched_at
+    assert second[0].fetched_at != SENTINEL_FETCHED_AT
+
+
+def test_bocha_malformed_payload_is_not_cached(tmp_path):
+    calls = {"count": 0}
+
+    def handler(request):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return httpx.Response(200, json={"code": 200, "data": []})
+        return httpx.Response(200, json=PAYLOAD)
+
+    cache = ProviderCache(tmp_path / "cache.db")
+    search = BochaSearch(
+        "test-key", transport=httpx.MockTransport(handler), cache=cache
+    )
+    with pytest.raises(SourceError, match="unexpected bocha response"):
+        search.search("上海 酒店")
+    assert cache.stats()["entries"] == 0
+    results = search.search("上海 酒店")
+    assert len(results) == 1
+    assert calls["count"] == 2
 
 
 def test_bocha_cache_key_includes_query(tmp_path):
