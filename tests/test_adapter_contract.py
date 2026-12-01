@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import inspect
 import socket
+import sqlite3
 
 import httpx
 import pytest
@@ -446,6 +447,75 @@ def test_cache_wait_timeout_propagates_unchanged():
         assert excinfo.value is timeout
     finally:
         ADAPTER_REGISTRY.pop("probe-cache-timeout", None)
+
+
+def test_cache_sqlite_error_falls_back_to_live(tmp_path):
+    calls: list[str] = []
+
+    class BrokenCache:
+        def resolve(self, *args, **kwargs):
+            raise sqlite3.OperationalError("disk I/O error")
+
+    try:
+        class SqliteErrorProbe(_SearchProbe, CachedAdapter):
+            provider_name = "probe-cache-sqlite-error"
+            snapshot_source = "probe-src"
+            operations = ("search",)
+            cache_ttl_s = 60
+            quota_provider = "serpapi"
+
+            def fetch(self, value: str) -> dict:
+                calls.append(value)
+                return {"value": value, "n": len(calls)}
+
+        ledger = QuotaLedger(tmp_path / "ops.db", budgets={"serpapi": 10})
+        adapter = SqliteErrorProbe(cache=BrokenCache(), quota=ledger)
+
+        assert adapter.search("上海") == ("上海", "live")
+        assert calls == ["上海"]
+        assert _provider_used(ledger, "serpapi") == 1
+    finally:
+        ADAPTER_REGISTRY.pop("probe-cache-sqlite-error", None)
+
+
+def test_unparseable_payload_is_evicted_and_refetched(tmp_path):
+    calls: list[str] = []
+
+    try:
+        class UnparseableProbe(CachedAdapter):
+            provider_name = "probe-unparseable-payload"
+            snapshot_source = "probe-src"
+            operations = ("search",)
+            cache_ttl_s = 60
+            quota_provider = "serpapi"
+
+            def search(self, value: str) -> tuple[str, str]:
+                def fetch() -> dict:
+                    calls.append(value)
+                    return {"value": value, "properties": "not-a-list"}
+
+                def parse(payload: dict, freshness) -> tuple[str, str]:
+                    if not isinstance(payload.get("properties"), list):
+                        raise ValueError("properties must be a list")
+                    return payload["value"], freshness.value
+
+                return self._cached(
+                    "search", {"value": value}, fetch, parse
+                )
+
+        cache = ProviderCache(tmp_path / "cache.db")
+        ledger = QuotaLedger(tmp_path / "ops.db", budgets={"serpapi": 10})
+        adapter = UnparseableProbe(cache=cache, quota=ledger)
+
+        with pytest.raises(ValueError):
+            adapter.search("上海")
+        assert cache.stats()["entries"] == 0
+
+        with pytest.raises(ValueError):
+            adapter.search("上海")
+        assert calls == ["上海", "上海"]
+    finally:
+        ADAPTER_REGISTRY.pop("probe-unparseable-payload", None)
 
 
 def test_every_registered_adapter_serves_second_call_from_cache(tmp_path):

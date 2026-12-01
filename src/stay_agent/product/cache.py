@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import os
 import sqlite3
@@ -39,6 +40,8 @@ from typing import Any, Callable, Iterator
 
 from ..sources.base import SourceError, canonical_json
 from .quota import QuotaDecision
+
+logger = logging.getLogger(__name__)
 
 CACHE_NAMESPACE = "stay-agent.provider-cache"
 CACHE_SCHEMA_VERSION = 1
@@ -157,6 +160,16 @@ def _is_busy_locked_error(exc: sqlite3.OperationalError) -> bool:
     return "locked" in message or "busy" in message
 
 
+def _close_quietly(conn: sqlite3.Connection) -> None:
+    """Close a connection without letting a late SQLite error escape."""
+    try:
+        conn.close()
+    except sqlite3.Error as exc:
+        logger.warning(
+            "cache connection close failed (%s)", type(exc).__name__
+        )
+
+
 @dataclass(frozen=True)
 class CacheHit:
     """A cache lookup result: payload plus freshness metadata."""
@@ -248,7 +261,13 @@ class ProviderCache:
         created = now.isoformat()
         expires = (now + timedelta(seconds=ttl_s)).isoformat()
         stale_until = (now + timedelta(seconds=stale_ttl_s)).isoformat()
-        conn = self._connect()
+        try:
+            conn = self._connect()
+        except sqlite3.Error as exc:
+            logger.warning(
+                "cache put failed (%s); skipping write", type(exc).__name__
+            )
+            return
         try:
             conn.execute(
                 """
@@ -282,12 +301,17 @@ class ProviderCache:
             conn.execute(
                 "DELETE FROM cache_entries WHERE stale_until < ?", (created,)
             )
+        except sqlite3.Error as exc:
+            logger.warning(
+                "cache put failed (%s); skipping write", type(exc).__name__
+            )
         finally:
-            conn.close()
+            _close_quietly(conn)
 
     def get(self, key: CacheKey) -> CacheHit | None:
-        conn = self._connect()
+        conn: sqlite3.Connection | None = None
         try:
+            conn = self._connect()
             row = conn.execute(
                 "SELECT * FROM cache_entries WHERE key_hash=?", (key.digest,)
             ).fetchone()
@@ -329,12 +353,50 @@ class ProviderCache:
                 expires_at=row["expires_at"],
                 stale_until=row["stale_until"],
             )
+        except (sqlite3.Error, ValueError) as exc:
+            logger.warning(
+                "cache get failed (%s); treating as a miss",
+                type(exc).__name__,
+            )
+            if conn is not None:
+                try:
+                    self._delete(conn, key.digest)
+                except sqlite3.Error:
+                    pass
+            return None
         finally:
-            conn.close()
+            if conn is not None:
+                _close_quietly(conn)
+
+    def delete(self, key: CacheKey) -> None:
+        """Best-effort removal of one cached payload; failures are logged."""
+        try:
+            conn = self._connect()
+        except sqlite3.Error as exc:
+            logger.warning(
+                "cache delete failed (%s); entry may remain",
+                type(exc).__name__,
+            )
+            return
+        try:
+            self._delete(conn, key.digest)
+        except sqlite3.Error as exc:
+            logger.warning(
+                "cache delete failed (%s); entry may remain",
+                type(exc).__name__,
+            )
+        finally:
+            _close_quietly(conn)
 
     def stats(self) -> dict[str, int]:
         now = self._now().isoformat()
-        conn = self._connect()
+        try:
+            conn = self._connect()
+        except sqlite3.Error as exc:
+            logger.warning(
+                "cache stats failed (%s); reporting zeros", type(exc).__name__
+            )
+            return {"entries": 0, "fresh": 0, "stale": 0}
         try:
             row = conn.execute(
                 """
@@ -345,8 +407,13 @@ class ProviderCache:
                 """,
                 (now, now, now),
             ).fetchone()
+        except sqlite3.Error as exc:
+            logger.warning(
+                "cache stats failed (%s); reporting zeros", type(exc).__name__
+            )
+            return {"entries": 0, "fresh": 0, "stale": 0}
         finally:
-            conn.close()
+            _close_quietly(conn)
         return {
             "entries": int(row["entries"] or 0),
             "fresh": int(row["fresh"] or 0),
@@ -393,14 +460,24 @@ class ProviderCache:
             conn.close()
 
     def _release_lease(self, key_hash: str, owner: str) -> None:
-        conn = self._connect()
+        try:
+            conn = self._connect()
+        except sqlite3.Error as exc:
+            logger.warning(
+                "cache lease release failed (%s)", type(exc).__name__
+            )
+            return
         try:
             conn.execute(
                 "DELETE FROM cache_leases WHERE key_hash=? AND owner=?",
                 (key_hash, owner),
             )
+        except sqlite3.Error as exc:
+            logger.warning(
+                "cache lease release failed (%s)", type(exc).__name__
+            )
         finally:
-            conn.close()
+            _close_quietly(conn)
 
     @contextmanager
     def single_flight(

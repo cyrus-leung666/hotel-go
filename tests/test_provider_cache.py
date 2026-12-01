@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sqlite3
 from datetime import datetime, timedelta, timezone
 
 from stay_agent.product.cache import CacheKey, ProviderCache
@@ -114,3 +115,36 @@ def test_stats_counts_fresh_and_stale(tmp_path):
     clock.advance(minutes=30)
     stats = cache.stats()
     assert stats == {"entries": 2, "fresh": 1, "stale": 1}
+
+
+def test_connect_io_error_degrades_to_miss(tmp_path, monkeypatch):
+    cache = ProviderCache(tmp_path / "cache.db")
+    key = _key()
+
+    def fail_connect(*args, **kwargs):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(cache, "_connect", fail_connect)
+
+    assert cache.get(key) is None
+    cache.put(key, {"ok": True}, ttl_s=3600, stale_ttl_s=3600)
+    assert cache.stats() == {"entries": 0, "fresh": 0, "stale": 0}
+    cache.delete(key)
+
+
+def test_corrupt_timestamp_is_treated_as_miss_and_removed(tmp_path):
+    cache = ProviderCache(tmp_path / "cache.db")
+    key = _key()
+    cache.put(key, {"ok": True}, ttl_s=3600, stale_ttl_s=3600)
+    with cache._connect() as conn:
+        conn.execute(
+            "UPDATE cache_entries SET expires_at='not-a-date' WHERE key_hash=?",
+            (key.digest,),
+        )
+    assert cache.get(key) is None
+    with cache._connect() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM cache_entries WHERE key_hash=?",
+            (key.digest,),
+        ).fetchone()
+    assert row["n"] == 0

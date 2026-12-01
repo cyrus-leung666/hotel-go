@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import sqlite3
 from enum import Enum
 from typing import Any, Callable, ClassVar, Literal, TypeVar
 
@@ -8,6 +10,8 @@ from ..cache import CacheKey, CacheUnavailable, ProviderCache
 from ..quota import QuotaDecision, QuotaExhausted, QuotaLedger
 
 T = TypeVar("T")
+
+logger = logging.getLogger(__name__)
 
 QUOTA_EXHAUSTED_NEXT_ACTION = "本月额度已用完，可稍后重试或切换演示模式"
 
@@ -40,7 +44,9 @@ class CachedAdapter:
 
     Exception contract: ``CacheUnavailable`` is translated to
     ``QuotaExhausted`` (``retryable`` is false and ``next_action`` is set);
-    ``CacheWaitTimeout`` propagates unchanged.
+    ``CacheWaitTimeout`` propagates unchanged. SQLite I/O errors from the
+    cache degrade to a quota-gated live fetch, and a payload rejected by
+    ``parse`` is evicted from the cache before that error propagates.
     """
 
     provider_name: ClassVar[str]
@@ -164,4 +170,23 @@ class CachedAdapter:
                 self.provider_name,
                 next_action=QUOTA_EXHAUSTED_NEXT_ACTION,
             ) from exc
-        return parse(payload, Freshness(freshness))
+        except sqlite3.Error as exc:
+            logger.warning(
+                "cache resolve failed (%s); falling back to live fetch",
+                type(exc).__name__,
+            )
+            self._reserve_or_raise(operation)
+            return parse(fetch_live(), Freshness.LIVE)
+        try:
+            return parse(payload, Freshness(freshness))
+        except Exception:
+            delete = getattr(self.cache, "delete", None)
+            if delete is not None:
+                try:
+                    delete(key)
+                except Exception as delete_exc:
+                    logger.warning(
+                        "cache eviction failed (%s)",
+                        type(delete_exc).__name__,
+                    )
+            raise
