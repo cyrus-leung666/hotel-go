@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Callable, ClassVar, TypeVar
+from typing import Any, Callable, ClassVar, Literal, TypeVar
 
 from ...sources.base import SnapshotStore, snapshot_key
 from ..cache import CacheKey, CacheUnavailable, ProviderCache
 from ..quota import QuotaDecision, QuotaExhausted, QuotaLedger
 
 T = TypeVar("T")
+
+QUOTA_EXHAUSTED_NEXT_ACTION = "本月额度已用完，可稍后重试或切换演示模式"
 
 ADAPTER_REGISTRY: dict[str, type["CachedAdapter"]] = {}
 
@@ -19,6 +21,28 @@ class Freshness(str, Enum):
 
 
 class CachedAdapter:
+    """Base class for provider adapters with snapshots, quota and cache.
+
+    Subclasses declare ``provider_name``, ``snapshot_source``, ``operations``
+    and ``cache_ttl_s``; they are registered in ``ADAPTER_REGISTRY`` at class
+    creation and duplicate ``provider_name`` values are rejected.
+
+    ``_cached`` selects one of four modes, in precedence order:
+
+    1. replay: a ``store`` with ``record=False`` serves the recorded payload;
+       no quota is consumed and the cache is untouched.
+    2. record: a ``store`` with ``record=True`` reserves quota, fetches live,
+       then persists the payload to the store.
+    3. no-cache/bypass: no ``cache`` or ``cache_mode="bypass"`` reserves quota
+       and fetches live.
+    4. cache: ``ProviderCache.resolve`` returns fresh ("cached") or stale
+       ("stale") data, or reserves quota and fetches live on a miss.
+
+    Exception contract: ``CacheUnavailable`` is translated to
+    ``QuotaExhausted`` (``retryable`` is false and ``next_action`` is set);
+    ``CacheWaitTimeout`` propagates unchanged.
+    """
+
     provider_name: ClassVar[str]
     snapshot_source: ClassVar[str]
     operations: ClassVar[tuple[str, ...]]
@@ -29,14 +53,34 @@ class CachedAdapter:
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
-        for attr in ("provider_name", "snapshot_source", "operations", "cache_ttl_s"):
-            if not hasattr(cls, attr):
-                raise TypeError(f"{cls.__name__} must define {attr}")
-        if not isinstance(cls.operations, tuple) or not cls.operations:
-            raise TypeError(f"{cls.__name__}.operations must be a non-empty tuple")
-        if cls.provider_name in ADAPTER_REGISTRY:
-            raise TypeError(f"duplicate adapter provider_name {cls.provider_name!r}")
-        ADAPTER_REGISTRY[cls.provider_name] = cls
+        provider_name = getattr(cls, "provider_name", None)
+        if not isinstance(provider_name, str) or not provider_name:
+            raise TypeError(
+                f"{cls.__name__}.provider_name must be a non-empty str"
+            )
+        snapshot_source = getattr(cls, "snapshot_source", None)
+        if not isinstance(snapshot_source, str) or not snapshot_source:
+            raise TypeError(
+                f"{cls.__name__}.snapshot_source must be a non-empty str"
+            )
+        operations = getattr(cls, "operations", None)
+        if (
+            not isinstance(operations, tuple)
+            or not operations
+            or not all(isinstance(op, str) and op for op in operations)
+        ):
+            raise TypeError(
+                f"{cls.__name__}.operations must be a non-empty tuple "
+                "of non-empty str"
+            )
+        cache_ttl_s = getattr(cls, "cache_ttl_s", None)
+        if type(cache_ttl_s) is not int or cache_ttl_s < 0:
+            raise TypeError(
+                f"{cls.__name__}.cache_ttl_s must be a non-negative int"
+            )
+        if provider_name in ADAPTER_REGISTRY:
+            raise TypeError(f"duplicate adapter provider_name {provider_name!r}")
+        ADAPTER_REGISTRY[provider_name] = cls
 
     def __init__(
         self,
@@ -44,8 +88,12 @@ class CachedAdapter:
         store: SnapshotStore | None = None,
         cache: ProviderCache | None = None,
         quota: QuotaLedger | None = None,
-        cache_mode: str = "live",
+        cache_mode: Literal["live", "bypass"] = "live",
     ) -> None:
+        if cache_mode not in ("live", "bypass"):
+            raise ValueError(
+                f"unsupported cache_mode {cache_mode!r}; expected 'live' or 'bypass'"
+            )
         self.store = store
         self.cache = cache
         self.quota = quota
@@ -60,7 +108,7 @@ class CachedAdapter:
         if self._reserve(operation) != QuotaDecision.ALLOW:
             raise QuotaExhausted(
                 self.provider_name,
-                next_action="本月额度已用完，可稍后重试或切换演示模式",
+                next_action=QUOTA_EXHAUSTED_NEXT_ACTION,
             )
 
     def _cached(
@@ -70,6 +118,13 @@ class CachedAdapter:
         fetch_live: Callable[[], dict[str, Any]],
         parse: Callable[[dict[str, Any], Freshness], T],
     ) -> T:
+        """Resolve one operation using the mode precedence documented above.
+
+        Replay/record snapshots win when a ``store`` is configured; then
+        ``cache_mode="bypass"`` or a missing cache falls back to a quota-gated
+        live fetch; otherwise ``ProviderCache.resolve`` serves fresh/stale data
+        or fetches live on a miss.
+        """
         if operation not in self.operations:
             raise ValueError(
                 f"{self.provider_name} does not declare operation {operation!r}"
@@ -107,6 +162,6 @@ class CachedAdapter:
         except CacheUnavailable as exc:
             raise QuotaExhausted(
                 self.provider_name,
-                next_action="本月额度已用完，可稍后重试或切换演示模式",
+                next_action=QUOTA_EXHAUSTED_NEXT_ACTION,
             ) from exc
         return parse(payload, Freshness(freshness))
