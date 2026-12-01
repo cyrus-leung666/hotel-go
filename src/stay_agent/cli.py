@@ -25,7 +25,9 @@ from .gate import compare_reports as gate_compare
 from .gate import write_gate_markdown
 from .judge import LLMJudge, PairwiseJudge
 from .llm import DeepSeekClient, ScriptedLLM
+from .product.cache import ProviderCache
 from .product.models import TripBrief
+from .product.quota import QuotaLedger
 from .product.render import render_card_html
 from .product.service import ResearchService, snapshot_as_of
 from .report import load_report, write_markdown
@@ -36,6 +38,40 @@ from .sources.base import SourceError
 from .tools import ToolRegistry
 
 app = typer.Typer(help="stay-agent: hotel price monitoring agent with eval loop", no_args_is_help=True)
+
+cache_app = typer.Typer(name="cache", help="Provider cache and quota utilities.")
+
+
+@cache_app.command("stats")
+def cache_stats(
+    as_json: bool = typer.Option(False, "--json", help="machine-readable output"),
+) -> None:
+    """Show cache entries and this month's quota usage."""
+    settings = Settings()
+    stats = {
+        "cache": ProviderCache(settings.cache_db_path).stats(),
+        "quota": QuotaLedger.from_settings(settings).stats(),
+    }
+    if as_json:
+        typer.echo(json.dumps(stats, ensure_ascii=False, indent=2))
+        return
+    quota = stats["quota"]
+    typer.echo(f"period {quota['period']}  synced_at {quota['synced_at'] or '-'}")
+    for item in quota["providers"]:
+        budget = item["budget"] if item["budget"] is not None else "-"
+        typer.echo(
+            f"{item['provider']:<10} used={item['used']:<4} budget={budget} "
+            f"cost=¥{item['cost_cny']}"
+        )
+    daily = quota["daily"]["research"]
+    typer.echo(f"research today {daily['used']}/{daily['cap']}")
+    cache = stats["cache"]
+    typer.echo(
+        f"cache entries={cache['entries']} fresh={cache['fresh']} stale={cache['stale']}"
+    )
+
+
+app.add_typer(cache_app, name="cache")
 
 
 def _demo_script() -> list[dict[str, Any]]:

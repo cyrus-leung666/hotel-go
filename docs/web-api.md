@@ -126,6 +126,26 @@ data: {"type":"step_started","step":"hotels","id":0}
 }
 ```
 
+## GET /api/usage
+
+只读用量与缓存统计（不含密钥）：
+
+```json
+{
+  "period": "2026-11",
+  "providers": [
+    {"provider": "serpapi", "used": 35, "budget": 240, "cost_cny": 0.0, "budget_cny": null},
+    {"provider": "deepseek", "used": 0, "budget": null, "cost_cny": 0.0127, "budget_cny": 20.0}
+  ],
+  "daily": {"research": {"used": 2, "cap": 30}},
+  "cache": {"entries": 12, "fresh": 10, "stale": 2},
+  "synced_at": "2026-11-30T08:00:00+00:00",
+  "degraded": false
+}
+```
+
+`degraded=true` 表示用量数据库存在但不可读，其余字段为零值快照（不会返回 500）。live 模式达到 `STAY_RESEARCH_DAILY_CAP` 后，`POST /api/trips/research?source=live` 返回 429 `quota_exhausted`。
+
 ## GET /api/health
 
 ```json
