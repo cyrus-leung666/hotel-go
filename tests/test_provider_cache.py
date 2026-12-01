@@ -3,7 +3,14 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
-from stay_agent.product.cache import CacheKey, ProviderCache
+import pytest
+
+from stay_agent.product.cache import (
+    CacheBackendError,
+    CacheKey,
+    ProviderCache,
+)
+from stay_agent.product.quota import QuotaDecision
 
 
 class Clock:
@@ -148,3 +155,151 @@ def test_corrupt_timestamp_is_treated_as_miss_and_removed(tmp_path):
             (key.digest,),
         ).fetchone()
     assert row["n"] == 0
+
+
+class _UpdateFailConnection:
+    """Connection proxy that fails only ``UPDATE`` statements."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def execute(self, sql: str, *args):
+        if sql.lstrip().upper().startswith("UPDATE"):
+            raise sqlite3.OperationalError("disk I/O error")
+        return self._conn.execute(sql, *args)
+
+    def close(self) -> None:
+        self._conn.close()
+
+
+def test_transient_backend_error_does_not_delete_entry(tmp_path, monkeypatch):
+    cache = ProviderCache(tmp_path / "cache.db")
+    key = _key()
+    cache.put(key, {"ok": True}, ttl_s=3600, stale_ttl_s=3600)
+    original = cache._connect
+
+    def fail_connect(*args, **kwargs):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(cache, "_connect", fail_connect)
+    assert cache.get(key) is None
+
+    monkeypatch.setattr(cache, "_connect", original)
+    hit = cache.get(key)
+    assert hit is not None and hit.fresh
+    assert hit.payload == {"ok": True}
+
+
+def test_naive_clock_error_propagates_without_deleting(tmp_path, monkeypatch):
+    clock = Clock()
+    cache = ProviderCache(tmp_path / "cache.db", clock=clock)
+    key = _key()
+    cache.put(key, {"ok": True}, ttl_s=3600, stale_ttl_s=3600)
+
+    monkeypatch.setattr(
+        cache, "_clock", lambda: datetime(2026, 11, 30, 0, 0)
+    )
+    with pytest.raises(ValueError):
+        cache.get(key)
+
+    monkeypatch.setattr(cache, "_clock", clock)
+    hit = cache.get(key)
+    assert hit is not None and hit.fresh
+    assert hit.payload == {"ok": True}
+
+
+def test_naive_timestamp_is_treated_as_corrupt_and_removed(tmp_path):
+    cache = ProviderCache(tmp_path / "cache.db")
+    key = _key()
+    cache.put(key, {"ok": True}, ttl_s=3600, stale_ttl_s=3600)
+    with cache._connect() as conn:
+        conn.execute(
+            "UPDATE cache_entries SET expires_at='2026-12-01T00:00:00' "
+            "WHERE key_hash=?",
+            (key.digest,),
+        )
+    assert cache.get(key) is None
+    with cache._connect() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM cache_entries WHERE key_hash=?",
+            (key.digest,),
+        ).fetchone()
+    assert row["n"] == 0
+
+
+def test_non_text_timestamp_is_treated_as_corrupt_and_removed(tmp_path):
+    # The schema declares NOT NULL, so a literal SQL NULL cannot be stored;
+    # a BLOB exercises the same TypeError path as a missing timestamp.
+    cache = ProviderCache(tmp_path / "cache.db")
+    key = _key()
+    cache.put(key, {"ok": True}, ttl_s=3600, stale_ttl_s=3600)
+    with cache._connect() as conn:
+        conn.execute(
+            "UPDATE cache_entries SET expires_at=x'00' WHERE key_hash=?",
+            (key.digest,),
+        )
+    assert cache.get(key) is None
+    with cache._connect() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM cache_entries WHERE key_hash=?",
+            (key.digest,),
+        ).fetchone()
+    assert row["n"] == 0
+
+
+def test_hit_count_update_failure_still_serves_hit(tmp_path, monkeypatch):
+    cache = ProviderCache(tmp_path / "cache.db")
+    key = _key()
+    cache.put(key, {"ok": True}, ttl_s=3600, stale_ttl_s=3600)
+    original = cache._connect
+    monkeypatch.setattr(
+        cache,
+        "_connect",
+        lambda *args, **kwargs: _UpdateFailConnection(
+            original(*args, **kwargs)
+        ),
+    )
+
+    hit = cache.get(key)
+    assert hit is not None and hit.fresh
+    assert hit.payload == {"ok": True}
+
+    monkeypatch.setattr(cache, "_connect", original)
+    with cache._connect() as conn:
+        row = conn.execute(
+            "SELECT hit_count FROM cache_entries WHERE key_hash=?",
+            (key.digest,),
+        ).fetchone()
+    assert row is not None and row["hit_count"] == 0
+
+
+def test_lease_backend_error_raises_cache_backend_error(
+    tmp_path, monkeypatch
+):
+    cache = ProviderCache(tmp_path / "cache.db")
+    key = _key()
+    original = cache._connect
+
+    def fail_lease_connect(*args, **kwargs):
+        if "busy_timeout_ms" in kwargs:
+            raise sqlite3.OperationalError("disk I/O error")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(cache, "_connect", fail_lease_connect)
+    reserved: list[int] = []
+    fetched: list[int] = []
+
+    def reserve() -> QuotaDecision:
+        reserved.append(1)
+        return QuotaDecision.ALLOW
+
+    with pytest.raises(CacheBackendError):
+        cache.resolve(
+            key,
+            ttl_s=60,
+            stale_ttl_s=3600,
+            reserve=reserve,
+            fetch_live=lambda: fetched.append(1) or {"ok": True},
+        )
+    assert reserved == []
+    assert fetched == []

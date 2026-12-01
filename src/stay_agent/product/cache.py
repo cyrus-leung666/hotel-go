@@ -200,8 +200,34 @@ class CacheUnavailable(CacheError):
         self.decision = decision
 
 
+class CacheBackendError(CacheError):
+    """The cache substrate (SQLite connection or lease table) is unusable.
+
+    Unlike ``CacheWaitTimeout`` this is not contention: retrying the lease
+    will not help until the backend recovers, so callers should degrade
+    explicitly instead of treating it as a busy cache.
+    """
+
+
 class ProviderCache:
-    """SQLite-backed provider payload cache with TTL and stale windows."""
+    """SQLite-backed provider payload cache with TTL and stale windows.
+
+    Degradation semantics are deliberately asymmetric:
+
+    - A read failure (connect/query ``sqlite3.Error``) is a miss and the
+      row is left untouched, so a transient backend outage never destroys a
+      healthy payload. Only a row proven corrupt is self-healed away.
+    - Writes (``put``/``delete``/stats/hit-count) are best-effort: SQLite
+      errors are logged and swallowed. ``stats`` zeros therefore mean either
+      an empty cache or an unreadable one.
+    - A lease/substrate failure inside ``_try_lease`` raises
+      ``CacheBackendError`` so callers can degrade explicitly rather than
+      mistaking a broken backend for lease contention.
+
+    A naive or missing (``NULL``/non-text) ``expires_at``/``stale_until`` is
+    treated as corruption: that row is deleted and reported as a miss, while
+    a naive ``_clock`` misconfiguration propagates instead of deleting rows.
+    """
 
     def __init__(
         self,
@@ -238,13 +264,23 @@ class ProviderCache:
     def _delete(self, conn: sqlite3.Connection, key_hash: str) -> None:
         conn.execute("DELETE FROM cache_entries WHERE key_hash=?", (key_hash,))
 
+    def _delete_corrupt(self, conn: sqlite3.Connection, key_hash: str) -> None:
+        """Best-effort removal of a corrupt row; never masks the miss."""
+        try:
+            self._delete(conn, key_hash)
+        except sqlite3.Error as exc:
+            logger.warning(
+                "cache corruption cleanup failed (%s); entry may remain",
+                type(exc).__name__,
+            )
+
     def _init_schema(self) -> None:
         conn = self._connect()
         try:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
         finally:
-            conn.close()
+            _close_quietly(conn)
 
     def put(
         self,
@@ -269,82 +305,113 @@ class ProviderCache:
             )
             return
         try:
-            conn.execute(
-                """
-                INSERT INTO cache_entries (
-                    key_hash, namespace, provider, operation, args_json,
-                    payload_json, payload_sha256, schema_version,
-                    created_at, expires_at, stale_until, last_hit_at, hit_count
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL,0)
-                ON CONFLICT(key_hash) DO UPDATE SET
-                    payload_json=excluded.payload_json,
-                    payload_sha256=excluded.payload_sha256,
-                    schema_version=excluded.schema_version,
-                    created_at=excluded.created_at,
-                    expires_at=excluded.expires_at,
-                    stale_until=excluded.stale_until
-                """,
-                (
-                    key.digest,
-                    key.namespace,
-                    key.provider,
-                    key.operation,
-                    key.args_json,
-                    payload_json,
-                    hashlib.sha256(payload_json.encode("utf-8")).hexdigest(),
-                    CACHE_SCHEMA_VERSION,
-                    created,
-                    expires,
-                    stale_until,
-                ),
-            )
-            conn.execute(
-                "DELETE FROM cache_entries WHERE stale_until < ?", (created,)
-            )
-        except sqlite3.Error as exc:
-            logger.warning(
-                "cache put failed (%s); skipping write", type(exc).__name__
-            )
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO cache_entries (
+                        key_hash, namespace, provider, operation, args_json,
+                        payload_json, payload_sha256, schema_version,
+                        created_at, expires_at, stale_until, last_hit_at, hit_count
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL,0)
+                    ON CONFLICT(key_hash) DO UPDATE SET
+                        payload_json=excluded.payload_json,
+                        payload_sha256=excluded.payload_sha256,
+                        schema_version=excluded.schema_version,
+                        created_at=excluded.created_at,
+                        expires_at=excluded.expires_at,
+                        stale_until=excluded.stale_until
+                    """,
+                    (
+                        key.digest,
+                        key.namespace,
+                        key.provider,
+                        key.operation,
+                        key.args_json,
+                        payload_json,
+                        hashlib.sha256(payload_json.encode("utf-8")).hexdigest(),
+                        CACHE_SCHEMA_VERSION,
+                        created,
+                        expires,
+                        stale_until,
+                    ),
+                )
+            except sqlite3.Error as exc:
+                logger.warning(
+                    "cache put failed (%s); skipping write", type(exc).__name__
+                )
+                return
+            try:
+                conn.execute(
+                    "DELETE FROM cache_entries WHERE stale_until < ?", (created,)
+                )
+            except sqlite3.Error as exc:
+                logger.warning(
+                    "cache put cleanup failed (%s); entry was written",
+                    type(exc).__name__,
+                )
         finally:
             _close_quietly(conn)
 
     def get(self, key: CacheKey) -> CacheHit | None:
         conn: sqlite3.Connection | None = None
         try:
-            conn = self._connect()
-            row = conn.execute(
-                "SELECT * FROM cache_entries WHERE key_hash=?", (key.digest,)
-            ).fetchone()
+            try:
+                conn = self._connect()
+                row = conn.execute(
+                    "SELECT * FROM cache_entries WHERE key_hash=?",
+                    (key.digest,),
+                ).fetchone()
+            except sqlite3.Error as exc:
+                logger.warning(
+                    "cache get failed (%s); treating as a miss",
+                    type(exc).__name__,
+                )
+                return None
             if row is None:
                 return None
             if row["schema_version"] != CACHE_SCHEMA_VERSION:
-                self._delete(conn, key.digest)
+                self._delete_corrupt(conn, key.digest)
                 return None
             payload_json = row["payload_json"]
-            payload_sha = hashlib.sha256(payload_json.encode("utf-8")).hexdigest()
+            payload_sha = hashlib.sha256(
+                payload_json.encode("utf-8")
+            ).hexdigest()
             if payload_sha != row["payload_sha256"]:
-                self._delete(conn, key.digest)
+                self._delete_corrupt(conn, key.digest)
                 return None
             try:
                 payload = json.loads(payload_json)
             except ValueError:
-                self._delete(conn, key.digest)
+                self._delete_corrupt(conn, key.digest)
                 return None
             if not isinstance(payload, dict):
-                self._delete(conn, key.digest)
+                self._delete_corrupt(conn, key.digest)
+                return None
+            try:
+                expires = datetime.fromisoformat(row["expires_at"])
+                stale_until = datetime.fromisoformat(row["stale_until"])
+            except (TypeError, ValueError):
+                self._delete_corrupt(conn, key.digest)
+                return None
+            if expires.tzinfo is None or stale_until.tzinfo is None:
+                self._delete_corrupt(conn, key.digest)
                 return None
             now = self._now()
-            expires = datetime.fromisoformat(row["expires_at"])
-            stale_until = datetime.fromisoformat(row["stale_until"])
             fresh = now < expires
             stale = (not fresh) and now < stale_until
             if not fresh and not stale:
-                self._delete(conn, key.digest)
+                self._delete_corrupt(conn, key.digest)
                 return None
-            conn.execute(
-                "UPDATE cache_entries SET last_hit_at=?, hit_count=hit_count+1 WHERE key_hash=?",
-                (now.isoformat(), key.digest),
-            )
+            try:
+                conn.execute(
+                    "UPDATE cache_entries SET last_hit_at=?, hit_count=hit_count+1 WHERE key_hash=?",
+                    (now.isoformat(), key.digest),
+                )
+            except sqlite3.Error as exc:
+                logger.warning(
+                    "cache hit-count update failed (%s); serving hit",
+                    type(exc).__name__,
+                )
             return CacheHit(
                 payload=payload,
                 fresh=fresh,
@@ -353,17 +420,6 @@ class ProviderCache:
                 expires_at=row["expires_at"],
                 stale_until=row["stale_until"],
             )
-        except (sqlite3.Error, ValueError) as exc:
-            logger.warning(
-                "cache get failed (%s); treating as a miss",
-                type(exc).__name__,
-            )
-            if conn is not None:
-                try:
-                    self._delete(conn, key.digest)
-                except sqlite3.Error:
-                    pass
-            return None
         finally:
             if conn is not None:
                 _close_quietly(conn)
@@ -431,7 +487,16 @@ class ProviderCache:
         expires = (now + timedelta(seconds=self.lease_ttl_s)).isoformat()
         # Short busy timeout: a contended lease attempt must not stall past
         # the caller's wait budget; the poll loop handles retries.
-        conn = self._connect(busy_timeout_ms=100)
+        try:
+            conn = self._connect(busy_timeout_ms=100)
+        except sqlite3.Error as exc:
+            logger.warning(
+                "cache lease backend unavailable (%s); surfacing backend error",
+                type(exc).__name__,
+            )
+            raise CacheBackendError(
+                f"cache lease backend unavailable ({type(exc).__name__})"
+            ) from exc
         try:
             conn.execute("BEGIN IMMEDIATE")
             conn.execute(
@@ -448,16 +513,24 @@ class ProviderCache:
                 return False
             conn.execute("COMMIT")
             return True
-        except sqlite3.OperationalError as exc:
-            if not _is_busy_locked_error(exc):
-                raise
-            try:
-                conn.execute("ROLLBACK")
-            except sqlite3.Error:
-                pass
-            return False
+        except sqlite3.Error as exc:
+            if isinstance(exc, sqlite3.OperationalError) and _is_busy_locked_error(
+                exc
+            ):
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                return False
+            logger.warning(
+                "cache lease backend failed (%s); surfacing backend error",
+                type(exc).__name__,
+            )
+            raise CacheBackendError(
+                f"cache lease backend failure ({type(exc).__name__})"
+            ) from exc
         finally:
-            conn.close()
+            _close_quietly(conn)
 
     def _release_lease(self, key_hash: str, owner: str) -> None:
         try:

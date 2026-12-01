@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import logging
-import sqlite3
 from enum import Enum
 from typing import Any, Callable, ClassVar, Literal, TypeVar
 
-from ...sources.base import SnapshotStore, snapshot_key
-from ..cache import CacheKey, CacheUnavailable, ProviderCache
+from ...sources.base import SnapshotStore, SourceError, snapshot_key
+from ..cache import (
+    CacheBackendError,
+    CacheKey,
+    CacheUnavailable,
+    ProviderCache,
+)
 from ..quota import QuotaDecision, QuotaExhausted, QuotaLedger
 
 T = TypeVar("T")
@@ -44,9 +48,12 @@ class CachedAdapter:
 
     Exception contract: ``CacheUnavailable`` is translated to
     ``QuotaExhausted`` (``retryable`` is false and ``next_action`` is set);
-    ``CacheWaitTimeout`` propagates unchanged. SQLite I/O errors from the
-    cache degrade to a quota-gated live fetch, and a payload rejected by
-    ``parse`` is evicted from the cache before that error propagates.
+    ``CacheWaitTimeout`` propagates unchanged. ``CacheBackendError`` degrades:
+    a readable fresh/stale entry is served without consuming quota, otherwise
+    quota is reserved, data is fetched live and the result is re-cached. A
+    payload rejected by ``parse`` with ``SourceError``/``ValueError``/
+    ``TypeError``/``KeyError`` is evicted before that error propagates;
+    unexpected parser failures propagate without eviction.
     """
 
     provider_name: ClassVar[str]
@@ -170,23 +177,30 @@ class CachedAdapter:
                 self.provider_name,
                 next_action=QUOTA_EXHAUSTED_NEXT_ACTION,
             ) from exc
-        except sqlite3.Error as exc:
+        except CacheBackendError as exc:
             logger.warning(
-                "cache resolve failed (%s); falling back to live fetch",
+                "cache backend unavailable for %s:%s (%s); degrading",
+                self.provider_name,
+                operation,
                 type(exc).__name__,
             )
+            hit = self.cache.get(key)
+            if hit is not None:
+                return parse(
+                    hit.payload,
+                    Freshness.CACHED if hit.fresh else Freshness.STALE,
+                )
             self._reserve_or_raise(operation)
-            return parse(fetch_live(), Freshness.LIVE)
+            payload = fetch_live()
+            self.cache.put(
+                key,
+                payload,
+                ttl_s=self.cache_ttl_s,
+                stale_ttl_s=self.stale_ttl_s,
+            )
+            return parse(payload, Freshness.LIVE)
         try:
             return parse(payload, Freshness(freshness))
-        except Exception:
-            delete = getattr(self.cache, "delete", None)
-            if delete is not None:
-                try:
-                    delete(key)
-                except Exception as delete_exc:
-                    logger.warning(
-                        "cache eviction failed (%s)",
-                        type(delete_exc).__name__,
-                    )
+        except (SourceError, ValueError, TypeError, KeyError):
+            self.cache.delete(key)
             raise

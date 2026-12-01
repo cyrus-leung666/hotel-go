@@ -9,6 +9,7 @@ import pytest
 
 from stay_agent.product.adapters.base import ADAPTER_REGISTRY, CachedAdapter
 from stay_agent.product.cache import (
+    CacheBackendError,
     CacheKey,
     CacheUnavailable,
     CacheWaitTimeout,
@@ -449,16 +450,27 @@ def test_cache_wait_timeout_propagates_unchanged():
         ADAPTER_REGISTRY.pop("probe-cache-timeout", None)
 
 
-def test_cache_sqlite_error_falls_back_to_live(tmp_path):
+def test_cache_backend_error_degrades_and_recaches(tmp_path):
     calls: list[str] = []
 
-    class BrokenCache:
+    class DegradedCache:
+        def __init__(self) -> None:
+            self.gets = 0
+            self.puts: list[tuple[CacheKey, dict, int, int]] = []
+
         def resolve(self, *args, **kwargs):
-            raise sqlite3.OperationalError("disk I/O error")
+            raise CacheBackendError("lease backend unavailable")
+
+        def get(self, key):
+            self.gets += 1
+            return None
+
+        def put(self, key, payload, *, ttl_s, stale_ttl_s):
+            self.puts.append((key, payload, ttl_s, stale_ttl_s))
 
     try:
-        class SqliteErrorProbe(_SearchProbe, CachedAdapter):
-            provider_name = "probe-cache-sqlite-error"
+        class DegradedProbe(_SearchProbe, CachedAdapter):
+            provider_name = "probe-cache-backend-error"
             snapshot_source = "probe-src"
             operations = ("search",)
             cache_ttl_s = 60
@@ -468,14 +480,158 @@ def test_cache_sqlite_error_falls_back_to_live(tmp_path):
                 calls.append(value)
                 return {"value": value, "n": len(calls)}
 
+        cache = DegradedCache()
         ledger = QuotaLedger(tmp_path / "ops.db", budgets={"serpapi": 10})
-        adapter = SqliteErrorProbe(cache=BrokenCache(), quota=ledger)
+        adapter = DegradedProbe(cache=cache, quota=ledger)
+
+        assert adapter.search("上海") == ("上海", "live")
+        assert calls == ["上海"]
+        assert cache.gets == 1
+        assert len(cache.puts) == 1
+        key, payload, ttl_s, stale_ttl_s = cache.puts[0]
+        assert isinstance(key, CacheKey)
+        assert payload == {"value": "上海", "n": 1}
+        assert ttl_s == 60
+        assert stale_ttl_s == DegradedProbe.stale_ttl_s
+        assert _provider_used(ledger, "serpapi") == 1
+    finally:
+        ADAPTER_REGISTRY.pop("probe-cache-backend-error", None)
+
+
+def test_raw_sqlite_error_from_cache_resolve_propagates(tmp_path):
+    calls: list[str] = []
+
+    class RawSqliteErrorCache:
+        def resolve(self, *args, **kwargs):
+            raise sqlite3.OperationalError("disk I/O error")
+
+    try:
+        class RawSqliteErrorProbe(_SearchProbe, CachedAdapter):
+            provider_name = "probe-raw-sqlite-error"
+            snapshot_source = "probe-src"
+            operations = ("search",)
+            cache_ttl_s = 60
+            quota_provider = "serpapi"
+
+            def fetch(self, value: str) -> dict:
+                calls.append(value)
+                return {"value": value}
+
+        ledger = QuotaLedger(tmp_path / "ops.db", budgets={"serpapi": 10})
+        adapter = RawSqliteErrorProbe(
+            cache=RawSqliteErrorCache(), quota=ledger
+        )
+
+        with pytest.raises(sqlite3.OperationalError):
+            adapter.search("上海")
+        assert calls == []
+        assert _provider_used(ledger, "serpapi") == 0
+    finally:
+        ADAPTER_REGISTRY.pop("probe-raw-sqlite-error", None)
+
+
+def test_lease_table_failure_serves_stale_without_fetch_or_quota(tmp_path):
+    calls: list[str] = []
+
+    try:
+        class StaleLeaseProbe(_SearchProbe, CachedAdapter):
+            provider_name = "probe-lease-failure-stale"
+            snapshot_source = "probe-src"
+            operations = ("search",)
+            cache_ttl_s = 60
+            quota_provider = "serpapi"
+
+            def fetch(self, value: str) -> dict:
+                calls.append(value)
+                return {"value": value}
+
+        cache = ProviderCache(tmp_path / "cache.db")
+        key = CacheKey.build(
+            StaleLeaseProbe.provider_name, "search", {"value": "上海"}
+        )
+        cache.put(key, {"value": "上海"}, ttl_s=0, stale_ttl_s=3600)
+        with cache._connect() as conn:
+            conn.execute("DROP TABLE cache_leases")
+        ledger = QuotaLedger(tmp_path / "ops.db", budgets={"serpapi": 10})
+        adapter = StaleLeaseProbe(cache=cache, quota=ledger)
+
+        assert adapter.search("上海") == ("上海", "stale")
+        assert calls == []
+        assert _provider_used(ledger, "serpapi") == 0
+    finally:
+        ADAPTER_REGISTRY.pop("probe-lease-failure-stale", None)
+
+
+def test_lease_table_failure_cold_path_fetches_and_recaches(tmp_path):
+    calls: list[str] = []
+
+    try:
+        class ColdLeaseProbe(_SearchProbe, CachedAdapter):
+            provider_name = "probe-lease-failure-cold"
+            snapshot_source = "probe-src"
+            operations = ("search",)
+            cache_ttl_s = 60
+            quota_provider = "serpapi"
+
+            def fetch(self, value: str) -> dict:
+                calls.append(value)
+                return {"value": value, "n": len(calls)}
+
+        cache = ProviderCache(tmp_path / "cache.db")
+        with cache._connect() as conn:
+            conn.execute("DROP TABLE cache_leases")
+        ledger = QuotaLedger(tmp_path / "ops.db", budgets={"serpapi": 10})
+        adapter = ColdLeaseProbe(cache=cache, quota=ledger)
 
         assert adapter.search("上海") == ("上海", "live")
         assert calls == ["上海"]
         assert _provider_used(ledger, "serpapi") == 1
+        assert cache.stats()["entries"] == 1
+
+        assert adapter.search("上海") == ("上海", "cached")
+        assert calls == ["上海"]
+        assert _provider_used(ledger, "serpapi") == 1
     finally:
-        ADAPTER_REGISTRY.pop("probe-cache-sqlite-error", None)
+        ADAPTER_REGISTRY.pop("probe-lease-failure-cold", None)
+
+
+def test_unexpected_parse_error_does_not_evict(tmp_path):
+    calls: list[str] = []
+
+    try:
+        class ParserBugProbe(CachedAdapter):
+            provider_name = "probe-parser-bug"
+            snapshot_source = "probe-src"
+            operations = ("search",)
+            cache_ttl_s = 60
+            quota_provider = "serpapi"
+
+            def search(self, value: str) -> tuple[str, str]:
+                def fetch() -> dict:
+                    calls.append(value)
+                    return {"value": value}
+
+                def parse(payload: dict, freshness) -> tuple[str, str]:
+                    raise RuntimeError("parser bug")
+
+                return self._cached(
+                    "search", {"value": value}, fetch, parse
+                )
+
+        cache = ProviderCache(tmp_path / "cache.db")
+        ledger = QuotaLedger(tmp_path / "ops.db", budgets={"serpapi": 10})
+        adapter = ParserBugProbe(cache=cache, quota=ledger)
+
+        with pytest.raises(RuntimeError):
+            adapter.search("上海")
+        assert cache.stats()["entries"] == 1
+
+        with pytest.raises(RuntimeError):
+            adapter.search("上海")
+        assert calls == ["上海"]
+        assert cache.stats()["entries"] == 1
+    finally:
+        ADAPTER_REGISTRY.pop("probe-parser-bug", None)
 
 
 def test_unparseable_payload_is_evicted_and_refetched(tmp_path):
