@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -48,10 +49,16 @@ def cache_stats(
 ) -> None:
     """Show cache entries and this month's quota usage."""
     settings = Settings()
-    stats = {
-        "cache": ProviderCache(settings.cache_db_path).stats(),
-        "quota": QuotaLedger.from_settings(settings).stats(),
-    }
+    try:
+        stats = {
+            "cache": ProviderCache(settings.cache_db_path).stats(),
+            "quota": QuotaLedger.from_settings(settings).stats(),
+        }
+    except (sqlite3.Error, OSError) as exc:
+        typer.echo(
+            f"cache stats unavailable: {type(exc).__name__}: {exc}", err=True
+        )
+        raise typer.Exit(code=1) from exc
     if as_json:
         typer.echo(json.dumps(stats, ensure_ascii=False, indent=2))
         return

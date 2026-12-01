@@ -134,8 +134,9 @@ data: {"type":"step_started","step":"hotels","id":0}
 {
   "period": "2026-11",
   "providers": [
-    {"provider": "serpapi", "used": 35, "budget": 240, "cost_cny": 0.0, "budget_cny": null},
-    {"provider": "deepseek", "used": 0, "budget": null, "cost_cny": 0.0127, "budget_cny": 20.0}
+    {"provider": "bocha", "used": 0, "budget": 300, "cost_cny": 0.0, "budget_cny": null},
+    {"provider": "deepseek", "used": 0, "budget": null, "cost_cny": 0.0127, "budget_cny": 20.0},
+    {"provider": "serpapi", "used": 35, "budget": 240, "cost_cny": 0.0, "budget_cny": null}
   ],
   "daily": {"research": {"used": 2, "cap": 30}},
   "cache": {"entries": 12, "fresh": 10, "stale": 2},
@@ -144,7 +145,7 @@ data: {"type":"step_started","step":"hotels","id":0}
 }
 ```
 
-`degraded=true` 表示用量数据库存在但不可读，其余字段为零值快照（不会返回 500）。live 模式达到 `STAY_RESEARCH_DAILY_CAP` 后，`POST /api/trips/research?source=live` 返回 429 `quota_exhausted`。
+`degraded=true` 表示路径无法检查或数据库不可读；此时用量与缓存计数为 0，预算/周期字段仍按配置与当前月份填充，接口仍返回 200。live 模式达到 `STAY_RESEARCH_DAILY_CAP` 后，`POST /api/trips/research?source=live` 返回 429 `quota_exhausted`。
 
 ## GET /api/health
 
@@ -154,6 +155,6 @@ data: {"type":"step_started","step":"hotels","id":0}
 
 ## 类型来源
 
-- Pydantic 契约：`src/stay_agent/web/contracts.py`（`ConfigResponse`、`ResearchAccepted`、`JobResponse`、`ShareResponse`、`ErrorResponse`、`HealthResponse`、`SSEEvent`）。
+- Pydantic 契约：`src/stay_agent/web/contracts.py`（`ConfigResponse`、`ResearchAccepted`、`JobResponse`、`ShareResponse`、`ErrorResponse`、`HealthResponse`、`SSEEvent`、`UsageResponse`、`UsageProvider`、`UsageDaily`、`UsageCache`）。
 - 决策卡结构：`src/stay_agent/product/models.py` 的 `DecisionCard`；真实样例见 `docs/examples/card-shanghai.json`。
 - 前端 TypeScript 类型必须与此文档一致；字段改名视为破坏性变更。
