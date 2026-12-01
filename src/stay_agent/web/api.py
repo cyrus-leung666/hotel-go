@@ -137,14 +137,15 @@ def _usage_snapshot(
     """Read usage/cache stats without creating or 500ing on the database.
 
     Returns ``(stats, cache_stats, degraded)``. A missing database is simply
-    empty usage and is never created here. If it exists but cannot be read
-    (corrupt, locked, or otherwise unusable), the snapshot degrades to empty
-    zeros with ``degraded=True`` instead of raising ``sqlite3.Error``.
+    empty usage and is never created here. If the path cannot be checked or
+    read (corrupt, locked, or its parent directory is unreadable), the
+    snapshot degrades to empty zeros with ``degraded=True`` instead of raising
+    ``sqlite3.Error`` or ``OSError``.
     """
     path = settings.cache_db_path
-    if not path.exists():
-        return _empty_usage_stats(settings), dict(_EMPTY_CACHE_STATS), False
     try:
+        if not path.exists():
+            return _empty_usage_stats(settings), dict(_EMPTY_CACHE_STATS), False
         stats = QuotaLedger.from_settings(settings).stats()
         cache_stats = ProviderCache(path).stats()
     except (sqlite3.Error, OSError) as exc:

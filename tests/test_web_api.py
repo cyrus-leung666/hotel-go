@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import os
+import sys
 import time
 
+import pytest
 from fastapi.testclient import TestClient
 
 from stay_agent.config import Settings
@@ -291,22 +294,54 @@ def test_usage_endpoint_shape(tmp_path):
 def test_usage_degrades_on_corrupt_db(tmp_path):
     corrupt = tmp_path / "ops.db"
     corrupt.write_bytes(b"not a database")
-    client, _ = _client(tmp_path, cache_db_path=corrupt)
+    client, _ = _client(tmp_path, cache_db_path=corrupt, research_daily_cap=12)
     with client:
         response = client.get("/api/usage")
     assert response.status_code == 200
     body = response.json()
     assert body["degraded"] is True
+    assert isinstance(body["period"], str) and body["period"]
+    assert body["daily"]["research"] == {"used": 0, "cap": 12}
     providers = {item["provider"] for item in body["providers"]}
     assert {"serpapi", "deepseek"} <= providers
     assert body["cache"] == {"entries": 0, "fresh": 0, "stale": 0}
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="requires POSIX permission bits")
+def test_usage_degrades_on_unreadable_parent_dir(tmp_path):
+    ops_dir = tmp_path / "ops"
+    ops_dir.mkdir()
+    db_path = ops_dir / "ops.db"
+    store = JobStore(tmp_path / "web.db")
+    app = create_app(
+        settings=_settings(cache_db_path=db_path), store=store, seed_example=False
+    )
+    client = TestClient(app)
+    ops_dir.chmod(0o000)
+    try:
+        try:
+            os.listdir(ops_dir)
+        except OSError:
+            pass
+        else:  # e.g. running as root, where permission bits are not enforced
+            pytest.skip("permissions are not enforced for this user")
+        with client:
+            response = client.get("/api/usage")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["degraded"] is True
+        assert body["daily"]["research"]["used"] == 0
+        assert body["cache"] == {"entries": 0, "fresh": 0, "stale": 0}
+    finally:
+        ops_dir.chmod(0o700)
+
+
 def test_live_preflight_returns_503_on_corrupt_db(tmp_path):
+    from stay_agent.web.jobs import JobRunner
+
     corrupt = tmp_path / "ops.db"
     corrupt.write_bytes(b"not a database")
-    client, _ = _client(
-        tmp_path,
+    settings = _settings(
         web_data_source="live",
         web_fake_llm=True,
         serpapi_api_key="test",
@@ -314,9 +349,16 @@ def test_live_preflight_returns_503_on_corrupt_db(tmp_path):
         serpapi_quota_sync=False,
         research_daily_cap=5,
     )
+    store = JobStore(tmp_path / "web.db")
+    runner = JobRunner(store, settings, service_factory=lambda s: _StubService())
+    app = create_app(
+        settings=settings, store=store, runner=runner, seed_example=False
+    )
+    client = TestClient(app)
     with client:
         response = client.post("/api/trips/research?source=live", json=_brief())
     assert response.status_code == 503
     body = response.json()
     assert body["error"] == "quota_unavailable"
-    assert body["next_action"]
+    assert body["message"] == "配额存储暂不可用"
+    assert body["next_action"] == "检查 STAY_CACHE_DB_PATH 的数据库文件，或切换到演示快照模式"
