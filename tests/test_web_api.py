@@ -230,3 +230,56 @@ def test_unknown_source_is_rejected(tmp_path):
         response = client.post("/api/trips/research?source=synthetic", json=_brief())
         assert response.status_code == 400
         assert response.json()["error"] == "invalid_source"
+
+
+class _StubService:
+    def research(self, brief, *, on_event=None):
+        from stay_agent.product.pipeline import ResearchOutcome
+
+        if on_event:
+            on_event({"type": "card_ready", "share_id": "s_stub"})
+        return ResearchOutcome(status="ready", card=None, steps=[])
+
+
+def test_live_daily_cap_returns_429(tmp_path):
+    from stay_agent.web.jobs import JobRunner
+
+    store = JobStore(tmp_path / "web.db")
+    settings = _settings(
+        web_data_source="live",
+        web_fake_llm=True,
+        serpapi_api_key="test",
+        amap_api_key="",
+        bocha_api_key="",
+        cache_db_path=tmp_path / "ops.db",
+        serpapi_quota_sync=False,
+        research_daily_cap=1,
+    )
+    runner = JobRunner(store, settings, service_factory=lambda s: _StubService())
+    app = create_app(
+        settings=settings, store=store, runner=runner, seed_example=False
+    )
+    client = TestClient(app)
+    with client:
+        first = client.post("/api/trips/research?source=live", json=_brief())
+        second = client.post("/api/trips/research?source=live", json=_brief())
+    assert first.status_code == 202
+    assert second.status_code == 429
+    assert second.json()["error"] == "quota_exhausted"
+    assert second.json()["next_action"]
+
+
+def test_usage_endpoint_shape(tmp_path):
+    client, _ = _client(
+        tmp_path,
+        cache_db_path=tmp_path / "ops.db",
+        research_daily_cap=30,
+    )
+    with client:
+        response = client.get("/api/usage")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["period"]
+    assert {item["provider"] for item in body["providers"]} >= {"serpapi", "deepseek"}
+    assert body["daily"]["research"]["cap"] == 30
+    assert "entries" in body["cache"]

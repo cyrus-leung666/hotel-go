@@ -130,3 +130,30 @@ class SSEEvent(BaseModel):
     share_id: str | None = None
     city: str | None = None
     brief: dict[str, Any] | None = None
+
+
+class UsageProvider(BaseModel):
+    provider: str
+    used: int
+    budget: int | None = None
+    cost_cny: float = 0.0
+    budget_cny: float | None = None
+
+
+class UsageDaily(BaseModel):
+    used: int
+    cap: int
+
+
+class UsageCache(BaseModel):
+    entries: int
+    fresh: int
+    stale: int
+
+
+class UsageResponse(BaseModel):
+    period: str
+    providers: list[UsageProvider]
+    daily: dict[str, UsageDaily]
+    cache: UsageCache
+    synced_at: str | None = None

@@ -14,8 +14,10 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import ValidationError
 
 from ..config import Settings
+from ..product.cache import ProviderCache
 from ..product.cities import CITIES
 from ..product.models import PARTIES, PREFERENCES, TripBrief
+from ..product.quota import QuotaDecision, QuotaLedger
 from ..product.service import snapshot_as_of
 from .contracts import (
     TERMINAL_STATUSES,
@@ -26,6 +28,10 @@ from .contracts import (
     ResearchAccepted,
     SSEEvent,
     ShareResponse,
+    UsageCache,
+    UsageDaily,
+    UsageProvider,
+    UsageResponse,
 )
 from .jobs import TERMINAL_EVENT_TYPES, JobRunner
 from .settings import cors_origins, web_settings
@@ -108,6 +114,16 @@ def _preflight_live(settings: Settings) -> None:
                 "error": "config",
                 "message": "live 模式缺少：" + "、".join(missing),
                 "next_action": "配置 .env 后重启，或使用 STAY_WEB_DATA_SOURCE=replay",
+            },
+        )
+    ledger = QuotaLedger.from_settings(settings)
+    if ledger.reserve_daily("research") != QuotaDecision.ALLOW:
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "error": "quota_exhausted",
+                "message": "今日真实研究次数已用完",
+                "next_action": "明天再试，或切换到演示快照模式",
             },
         )
 
@@ -228,6 +244,25 @@ def create_app(
             mode=current.data_source,
             snapshot=current.snapshot_id,
             model=current.model,
+        )
+
+    @app.get("/api/usage", response_model=UsageResponse)
+    def usage(request: Request) -> UsageResponse:
+        current: Settings = request.app.state.settings
+        ledger = QuotaLedger.from_settings(current)
+        stats = ledger.stats()
+        if current.cache_db_path.exists():
+            cache_stats = ProviderCache(current.cache_db_path).stats()
+        else:
+            cache_stats = {"entries": 0, "fresh": 0, "stale": 0}
+        return UsageResponse(
+            period=stats["period"],
+            providers=[UsageProvider(**item) for item in stats["providers"]],
+            daily={
+                name: UsageDaily(**value) for name, value in stats["daily"].items()
+            },
+            cache=UsageCache(**cache_stats),
+            synced_at=stats["synced_at"],
         )
 
     @app.post(
