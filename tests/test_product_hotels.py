@@ -15,7 +15,9 @@ from pathlib import Path
 import httpx
 import pytest
 
+from stay_agent.product.cache import ProviderCache
 from stay_agent.product.hotels import SerpApiGoogleHotels
+from stay_agent.product.quota import QuotaLedger
 from stay_agent.sources.base import SnapshotStore, SourceError
 
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures"
@@ -288,3 +290,57 @@ def test_real_serpapi_sample_parses():
     # City-level results commonly omit neighborhood/address/link.
     assert all(offer.area == "" and offer.address == "" for offer in offers)
     assert all(offer.breakfast is True for offer in offers)
+
+
+def test_hotels_cache_hit_skips_http_and_marks_cached(tmp_path):
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        return httpx.Response(
+            200,
+            json={
+                "properties": [
+                    {
+                        "name": "测试酒店",
+                        "rate_per_night": {"extracted_lowest": 688},
+                        "property_token": "tok-1",
+                        "overall_rating": 4.6,
+                        "reviews": 100,
+                    }
+                ]
+            },
+        )
+
+    cache = ProviderCache(tmp_path / "cache.db")
+    ledger = QuotaLedger(tmp_path / "ops.db", budgets={"serpapi": 10})
+    search = SerpApiGoogleHotels(
+        "key",
+        transport=httpx.MockTransport(handler),
+        cache=cache,
+        quota=ledger,
+    )
+
+    first = search.search("上海", "2026-12-05", "2026-12-07")
+    second = search.search("上海", "2026-12-05", "2026-12-07")
+
+    assert len(calls) == 1
+    assert first[0].price_status == "live"
+    assert second[0].price_status == "cached"
+    assert ledger.stats()["providers"][0]["used"] == 1
+
+
+def test_hotels_cache_key_includes_dates(tmp_path):
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        return httpx.Response(200, json={"properties": []})
+
+    cache = ProviderCache(tmp_path / "cache.db")
+    search = SerpApiGoogleHotels(
+        "key", transport=httpx.MockTransport(handler), cache=cache
+    )
+    search.search("上海", "2026-12-05", "2026-12-07")
+    search.search("上海", "2026-12-06", "2026-12-08")
+    assert len(calls) == 2

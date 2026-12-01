@@ -10,11 +10,12 @@ from ..sources.base import (
     SnapshotStore,
     SourceError,
     fetch_json,
-    record_or_replay,
-    snapshot_key,
     utc_now,
 )
+from .adapters.base import CachedAdapter, Freshness
+from .cache import ProviderCache
 from .models import HotelOffer
+from .quota import QuotaLedger
 
 NO_RESULTS_MARKERS = (
     "hasn't returned any results",
@@ -46,8 +47,14 @@ def _area(value: Any) -> str:
     return str(value)
 
 
-class SerpApiGoogleHotels:
-    """City-level Google Hotels search via SerpApi."""
+class SerpApiGoogleHotels(CachedAdapter):
+    """City-level Google Hotels search via SerpApi (cached for 6 hours)."""
+
+    provider_name = "serpapi-google-hotels"
+    snapshot_source = "serpapi-google-hotels-product"
+    operations = ("search",)
+    cache_ttl_s = 6 * 3600
+    quota_provider = "serpapi"
 
     BASE_URL = "https://serpapi.com/search.json"
 
@@ -56,12 +63,17 @@ class SerpApiGoogleHotels:
         api_key: str,
         *,
         store: SnapshotStore | None = None,
+        cache: ProviderCache | None = None,
+        quota: QuotaLedger | None = None,
+        cache_mode: str = "live",
         transport: httpx.BaseTransport | None = None,
         timeout_s: float = 25.0,
         retries: int = 1,
     ) -> None:
+        super().__init__(
+            store=store, cache=cache, quota=quota, cache_mode=cache_mode
+        )
         self.api_key = api_key
-        self.store = store
         self.transport = transport
         self.timeout_s = timeout_s
         self.retries = retries
@@ -82,11 +94,12 @@ class SerpApiGoogleHotels:
             "adults": adults,
             "limit": limit,
         }
-        key = snapshot_key("serpapi-google-hotels-product", "search", args)
-        payload = record_or_replay(
-            self.store, key, lambda: self._fetch(city, checkin, checkout, adults)
+        return self._cached(
+            "search",
+            args,
+            lambda: self._fetch(city, checkin, checkout, adults),
+            lambda payload, freshness: self._parse(payload, limit, freshness),
         )
-        return self._parse(payload, limit)
 
     def _fetch(
         self, city: str, checkin: str, checkout: str, adults: int
@@ -118,7 +131,12 @@ class SerpApiGoogleHotels:
             raise SourceError(f"serpapi google_hotels error: {error}")
         return payload
 
-    def _parse(self, payload: dict[str, Any], limit: int) -> list[HotelOffer]:
+    def _parse(
+        self,
+        payload: dict[str, Any],
+        limit: int,
+        freshness: Freshness = Freshness.LIVE,
+    ) -> list[HotelOffer]:
         properties = payload.get("properties")
         if properties is None:
             return []
@@ -129,12 +147,15 @@ class SerpApiGoogleHotels:
         offers = [
             offer
             for item in properties
-            if isinstance(item, dict) and (offer := self._to_offer(item)) is not None
+            if isinstance(item, dict)
+            and (offer := self._to_offer(item, freshness)) is not None
         ]
         offers.sort(key=lambda offer: offer.price_cny)
         return offers[:limit]
 
-    def _to_offer(self, item: dict[str, Any]) -> HotelOffer | None:
+    def _to_offer(
+        self, item: dict[str, Any], freshness: Freshness = Freshness.LIVE
+    ) -> HotelOffer | None:
         rate = item.get("rate_per_night")
         if not isinstance(rate, dict):
             return None
@@ -181,6 +202,7 @@ class SerpApiGoogleHotels:
             rating=rating,
             review_count=review_count,
             price_cny=round(price, 2),
+            price_status=freshness.value,
             fetched_at=utc_now(),
             source="serpapi-google-hotels",
             link=link,
