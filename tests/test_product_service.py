@@ -37,6 +37,9 @@ def _service(*, source: str, traffic: object, websearch: object) -> ResearchServ
     service.websearch = websearch
     service.pagefetch = None
     service.llm = None
+    service.cache = None
+    service.quota = None
+    service.cache_mode = "live"
     return service
 
 
@@ -78,3 +81,66 @@ def test_live_with_optional_providers_stays_ready(monkeypatch):
 
     assert result.status == "ready"
     assert result.steps == []
+
+
+def test_live_service_builds_cache_and_quota(tmp_path):
+    settings = Settings(
+        _env_file=None,
+        data_source="live",
+        fake_llm=True,
+        serpapi_api_key="test",
+        bocha_api_key="test",
+        amap_api_key="test",
+        cache_db_path=tmp_path / "ops.db",
+        serpapi_quota_sync=False,
+    )
+    service = ResearchService(settings)
+    assert service.cache is not None
+    assert service.quota is not None
+    assert service.hotels.cache is service.cache
+    assert service.hotels.quota is service.quota
+    assert service.websearch.quota is service.quota
+
+
+def test_record_mode_bypasses_cache(tmp_path):
+    settings = Settings(
+        _env_file=None,
+        data_source="live",
+        fake_llm=True,
+        serpapi_api_key="test",
+        record_snapshot=True,
+        snapshot_id="snap-test",
+        snapshot_dir=tmp_path / "snapshots",
+        cache_db_path=tmp_path / "ops.db",
+        serpapi_quota_sync=False,
+    )
+    service = ResearchService(settings)
+    assert service.cache is None
+    assert service.hotels.cache_mode == "bypass"
+
+
+def test_deepseek_budget_falls_back_to_template(tmp_path, monkeypatch):
+    settings = Settings(
+        _env_file=None,
+        data_source="live",
+        fake_llm=False,
+        serpapi_api_key="test",
+        deepseek_api_key="test",
+        cache_db_path=tmp_path / "ops.db",
+        deepseek_monthly_budget_cny=1.0,
+        serpapi_quota_sync=False,
+    )
+    service = ResearchService(settings)
+    outcome = ResearchOutcome(status="ready", card=None, steps=[])
+    captured = {}
+
+    def fake_run_research(*args, **kwargs):
+        captured["llm"] = kwargs["llm"]
+        return outcome
+
+    monkeypatch.setattr(service_module, "run_research", fake_run_research)
+    service.quota.record_cost("deepseek", 1.0)
+
+    service.research(_brief())
+
+    assert captured["llm"] is None

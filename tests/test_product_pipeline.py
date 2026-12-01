@@ -516,3 +516,27 @@ def test_run_research_emits_step_started():
 
     assert outcome.status == "ready"
     assert any(event["type"] == "step_started" for event in events)
+
+
+def test_quota_exhausted_is_not_retryable():
+    from stay_agent.product.pipeline import _is_retryable
+    from stay_agent.product.quota import QuotaExhausted
+
+    assert _is_retryable(QuotaExhausted("serpapi", next_action="稍后重试")) is False
+
+
+def test_quota_exhausted_step_keeps_specific_next_action():
+    from stay_agent.product.pipeline import _call
+    from stay_agent.product.quota import QuotaExhausted
+
+    def boom():
+        raise QuotaExhausted(
+            "serpapi", next_action="本月额度已用完，可稍后重试或切换演示模式"
+        )
+
+    result, value = _call("hotels", boom, 5.0, None)
+
+    assert value is None
+    assert result.status == "failed"
+    assert result.retryable is False
+    assert result.next_action == "本月额度已用完，可稍后重试或切换演示模式"

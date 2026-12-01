@@ -1,18 +1,23 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import date
 from typing import Any, Callable
 
 from ..config import Settings
 from ..llm import DeepSeekClient
 from ..sources.base import SnapshotStore
+from .cache import ProviderCache
 from .context import CityEvents, CityTraffic, CityWeather
 from .hotels import SerpApiGoogleHotels
 from .models import TripBrief
 from .pagefetch import ArticleFetcher
 from .pipeline import ResearchOutcome, StepResult, run_research
+from .quota import QuotaDecision, QuotaLedger
 from .websearch import BochaSearch
+
+logger = logging.getLogger(__name__)
 
 # Nominal provider budgets: timeout x attempts (+ backoff), kept below the
 # hard pipeline step budgets (STEP_TIMEOUTS in pipeline.py); retries=1 means
@@ -90,6 +95,18 @@ class ResearchService:
         self.settings = settings
         store = build_snapshot_store(settings)
         self.store = store
+        self.cache: ProviderCache | None = None
+        self.quota: QuotaLedger | None = None
+        self.cache_mode = "bypass" if settings.record_snapshot else "live"
+        if settings.data_source == "live":
+            self.quota = QuotaLedger.from_settings(settings)
+            if settings.cache_enabled and not settings.record_snapshot:
+                self.cache = ProviderCache(
+                    settings.cache_db_path,
+                    lease_wait_s=settings.cache_lease_wait_s,
+                )
+            if settings.serpapi_quota_sync:
+                self.quota.maybe_sync_serpapi(settings.serpapi_api_key)
         can_replay = store is not None and not store.record
         replay = settings.data_source == "replay" and can_replay
         if replay and not _snapshot_has_provider(store, "serpapi-hotels"):
@@ -97,6 +114,9 @@ class ResearchService:
         self.hotels = SerpApiGoogleHotels(
             settings.serpapi_api_key,
             store=store,
+            cache=self.cache,
+            quota=self.quota,
+            cache_mode=self.cache_mode,
             timeout_s=PROVIDER_TIMEOUTS["hotels"],
             retries=1,
         )
@@ -108,6 +128,9 @@ class ResearchService:
         self.weather = (
             CityWeather(
                 store=store,
+                cache=self.cache,
+                quota=self.quota,
+                cache_mode=self.cache_mode,
                 timeout_s=PROVIDER_TIMEOUTS["weather"],
                 retries=1,
             )
@@ -123,6 +146,9 @@ class ResearchService:
             CityTraffic(
                 settings.amap_api_key,
                 store=store,
+                cache=self.cache,
+                quota=self.quota,
+                cache_mode=self.cache_mode,
                 timeout_s=PROVIDER_TIMEOUTS["traffic"],
                 retries=1,
             )
@@ -138,6 +164,9 @@ class ResearchService:
             CityEvents(
                 settings.serpapi_api_key,
                 store=store,
+                cache=self.cache,
+                quota=self.quota,
+                cache_mode=self.cache_mode,
                 timeout_s=PROVIDER_TIMEOUTS["events"],
                 retries=1,
             )
@@ -154,6 +183,9 @@ class ResearchService:
                 settings.bocha_api_key,
                 base_url=settings.bocha_base_url,
                 store=store,
+                cache=self.cache,
+                quota=self.quota,
+                cache_mode=self.cache_mode,
                 timeout_s=PROVIDER_TIMEOUTS["web"],
                 retries=1,
             )
@@ -163,7 +195,12 @@ class ResearchService:
         self.pagefetch = (
             None
             if settings.data_source == "replay"
-            else ArticleFetcher(timeout_s=PROVIDER_TIMEOUTS["page"])
+            else ArticleFetcher(
+                timeout_s=PROVIDER_TIMEOUTS["page"],
+                cache=self.cache,
+                quota=self.quota,
+                cache_mode=self.cache_mode,
+            )
         )
         self.llm = (
             None
@@ -183,6 +220,16 @@ class ResearchService:
         *,
         on_event: Callable[[dict[str, Any]], None] | None = None,
     ) -> ResearchOutcome:
+        llm = self.llm
+        if llm is not None and self.quota is not None:
+            if (
+                self.quota.cost_decision("deepseek", self.settings.cost_cap_cny)
+                != QuotaDecision.ALLOW
+            ):
+                logger.warning(
+                    "deepseek monthly budget exhausted; using template card"
+                )
+                llm = None
         outcome = run_research(
             brief,
             hotels=self.hotels,
@@ -191,12 +238,18 @@ class ResearchService:
             events=self.events,
             websearch=self.websearch,
             pagefetch=self.pagefetch,
-            llm=self.llm,
-            model=self.settings.model if self.llm is not None else "scripted",
+            llm=llm,
+            model=self.settings.model if llm is not None else "scripted",
             web_results_limit=self.settings.product_web_results,
             max_pages=self.settings.product_max_pages,
             on_event=on_event,
         )
+        if (
+            self.quota is not None
+            and llm is not None
+            and outcome.card is not None
+        ):
+            self.quota.record_cost("deepseek", outcome.card.cost_cny)
         # Missing optional live providers are disabled in __init__; record the
         # gap so a card with no web/traffic context is never reported ready.
         missing: list[tuple[str, str]] = []

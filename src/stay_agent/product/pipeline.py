@@ -88,6 +88,7 @@ _NON_RETRYABLE_MARKERS = (
     "unauthorized",
     "forbidden",
     "permission denied",
+    "quota exhausted",
     "not valid json",
     "not a json",
     "unexpected",
@@ -155,6 +156,9 @@ def _is_retryable(exc: BaseException) -> bool:
     if isinstance(exc, (ValueError, TypeError, KeyError, SnapshotMissing)):
         return False
     if isinstance(exc, SourceError):
+        declared = getattr(exc, "retryable", None)
+        if isinstance(declared, bool):
+            return declared
         message = str(exc).lower()
         return not any(marker in message for marker in _NON_RETRYABLE_MARKERS)
     return True
@@ -229,7 +233,8 @@ def _call(
             status="failed",
             error=str(exc) or exc.__class__.__name__,
             retryable=retryable,
-            next_action=_next_action(retryable),
+            next_action=getattr(exc, "next_action", None)
+            or _next_action(retryable),
         )
         logger.warning("step %s failed: %s", step, exc)
         logger.debug("step %s traceback", step, exc_info=exc)
