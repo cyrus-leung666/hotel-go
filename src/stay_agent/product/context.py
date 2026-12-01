@@ -12,13 +12,14 @@ from ..sources.base import (
     SnapshotStore,
     SourceError,
     fetch_json,
-    record_or_replay,
-    snapshot_key,
     utc_now,
 )
 from ..sources.geo import amap_location
 from ..sources.weather import weather_label
+from .adapters.base import CachedAdapter, Freshness
+from .cache import ProviderCache
 from .cities import City, get_city
+from .quota import QuotaLedger
 
 
 def _number(value: Any) -> float | None:
@@ -45,12 +46,17 @@ def _int_or(value: Any, default: int) -> int:
     return int(number) if number is not None else default
 
 
-class CityWeather:
+class CityWeather(CachedAdapter):
     """Open-Meteo forecast at city centre (no API key).
 
     Open-Meteo end dates are inclusive, so a stay from ``checkin`` to
     ``checkout`` covers ``checkin`` through ``checkout - 1 day``.
     """
+
+    provider_name = "open-meteo-weather"
+    snapshot_source = "open-meteo-city"
+    operations = ("forecast",)
+    cache_ttl_s = 3 * 3600
 
     BASE_URL = "https://api.open-meteo.com/v1/forecast"
 
@@ -58,11 +64,16 @@ class CityWeather:
         self,
         *,
         store: SnapshotStore | None = None,
+        cache: ProviderCache | None = None,
+        quota: QuotaLedger | None = None,
+        cache_mode: str = "live",
         transport: httpx.BaseTransport | None = None,
         timeout_s: float = 10.0,
         retries: int = 2,
     ) -> None:
-        self.store = store
+        super().__init__(
+            store=store, cache=cache, quota=quota, cache_mode=cache_mode
+        )
         self.transport = transport
         self.timeout_s = timeout_s
         self.retries = retries
@@ -70,9 +81,11 @@ class CityWeather:
     def fetch(self, city: str, checkin: str, checkout: str) -> dict[str, Any]:
         config = get_city(city)
         args = {"city": city, "checkin": checkin, "checkout": checkout}
-        key = snapshot_key("open-meteo-city", "forecast", args)
-        return record_or_replay(
-            self.store, key, lambda: self._fetch(config, checkin, checkout)
+        return self._cached(
+            "forecast",
+            args,
+            lambda: self._fetch(config, checkin, checkout),
+            lambda payload, freshness: payload,
         )
 
     def _fetch(self, config: City, checkin: str, checkout: str) -> dict[str, Any]:
@@ -136,8 +149,13 @@ class CityWeather:
         }
 
 
-class CityTraffic:
+class CityTraffic(CachedAdapter):
     """Amap driving route: user origin (or the city's main station) → city centre."""
+
+    provider_name = "amap-traffic"
+    snapshot_source = "amap-city"
+    operations = ("route",)
+    cache_ttl_s = 3600
 
     GEO_URL = "https://restapi.amap.com/v3/geocode/geo"
     DRIVE_URL = "https://restapi.amap.com/v3/direction/driving"
@@ -147,12 +165,17 @@ class CityTraffic:
         api_key: str,
         *,
         store: SnapshotStore | None = None,
+        cache: ProviderCache | None = None,
+        quota: QuotaLedger | None = None,
+        cache_mode: str = "live",
         transport: httpx.BaseTransport | None = None,
         timeout_s: float = 15.0,
         retries: int = 2,
     ) -> None:
+        super().__init__(
+            store=store, cache=cache, quota=quota, cache_mode=cache_mode
+        )
         self.api_key = api_key
-        self.store = store
         self.transport = transport
         self.timeout_s = timeout_s
         self.retries = retries
@@ -171,9 +194,11 @@ class CityTraffic:
             "origin_text": origin_text,
             "destination_text": destination_text,
         }
-        key = snapshot_key("amap-city", "route", args)
-        return record_or_replay(
-            self.store, key, lambda: self._fetch(config, origin_text, destination_text)
+        return self._cached(
+            "route",
+            args,
+            lambda: self._fetch(config, origin_text, destination_text),
+            lambda payload, freshness: payload,
         )
 
     def _fetch(self, config: City, origin_text: str, destination_text: str) -> dict[str, Any]:
@@ -248,8 +273,14 @@ class CityTraffic:
         return location
 
 
-class CityEvents:
+class CityEvents(CachedAdapter):
     """Google Events via SerpApi at English city level."""
+
+    provider_name = "serpapi-google-events"
+    snapshot_source = "serpapi-google-events-city"
+    operations = ("search",)
+    cache_ttl_s = 24 * 3600
+    quota_provider = "serpapi"
 
     BASE_URL = "https://serpapi.com/search.json"
 
@@ -258,12 +289,17 @@ class CityEvents:
         api_key: str,
         *,
         store: SnapshotStore | None = None,
+        cache: ProviderCache | None = None,
+        quota: QuotaLedger | None = None,
+        cache_mode: str = "live",
         transport: httpx.BaseTransport | None = None,
         timeout_s: float = 20.0,
         retries: int = 1,
     ) -> None:
+        super().__init__(
+            store=store, cache=cache, quota=quota, cache_mode=cache_mode
+        )
         self.api_key = api_key
-        self.store = store
         self.transport = transport
         self.timeout_s = timeout_s
         self.retries = retries
@@ -271,9 +307,11 @@ class CityEvents:
     def search(self, city: str, start: str, end: str) -> dict[str, Any]:
         config = get_city(city)
         args = {"city": city, "start": start, "end": end}
-        key = snapshot_key("serpapi-google-events-city", "search", args)
-        return record_or_replay(
-            self.store, key, lambda: self._fetch(config, start, end)
+        return self._cached(
+            "search",
+            args,
+            lambda: self._fetch(config, start, end),
+            lambda payload, freshness: payload,
         )
 
     def _fetch(self, config: City, start: str, end: str) -> dict[str, Any]:

@@ -1,7 +1,9 @@
 import httpx
 import pytest
 
+from stay_agent.product.cache import ProviderCache
 from stay_agent.product.context import CityEvents, CityTraffic, CityWeather
+from stay_agent.product.quota import QuotaLedger
 from stay_agent.sources.base import SourceError
 
 WEATHER = {
@@ -387,3 +389,136 @@ def test_city_events_rejects_non_list_results():
     events = CityEvents("test-key", transport=httpx.MockTransport(handler))
     with pytest.raises(SourceError, match="unexpected serpapi"):
         events.search("上海", "2027-01-10", "2027-01-12")
+
+
+def test_weather_cache_hit_skips_http(tmp_path):
+    calls: list[str] = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(
+            200,
+            json={
+                "daily": {
+                    "time": ["2026-12-05"],
+                    "weather_code": [1],
+                    "temperature_2m_max": [20],
+                    "temperature_2m_min": [12],
+                    "precipitation_sum": [0],
+                }
+            },
+        )
+
+    cache = ProviderCache(tmp_path / "cache.db")
+    weather = CityWeather(transport=httpx.MockTransport(handler), cache=cache)
+    weather.fetch("上海", "2026-12-05", "2026-12-07")
+    weather.fetch("上海", "2026-12-05", "2026-12-07")
+    assert len(calls) == 1
+
+
+def test_traffic_cache_hit_skips_http(tmp_path):
+    calls: list[str] = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(
+            200,
+            json={
+                "status": "1",
+                "route": {
+                    "paths": [
+                        {"distance": "1000", "duration": "600", "traffic_lights": "1"}
+                    ]
+                },
+            },
+        )
+
+    cache = ProviderCache(tmp_path / "cache.db")
+    traffic = CityTraffic("key", transport=httpx.MockTransport(handler), cache=cache)
+    traffic.route("上海")
+    traffic.route("上海")
+    assert len(calls) == 1
+
+
+def test_events_cache_hit_uses_one_quota_unit(tmp_path):
+    calls: list[str] = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(200, json={"events_results": []})
+
+    cache = ProviderCache(tmp_path / "cache.db")
+    ledger = QuotaLedger(tmp_path / "ops.db", budgets={"serpapi": 10})
+    events = CityEvents(
+        "key",
+        transport=httpx.MockTransport(handler),
+        cache=cache,
+        quota=ledger,
+    )
+    events.search("上海", "2026-12-05", "2026-12-07")
+    events.search("上海", "2026-12-05", "2026-12-07")
+    assert len(calls) == 1
+    assert ledger.stats()["providers"][0]["used"] == 1
+
+
+def test_weather_cache_key_includes_dates(tmp_path):
+    calls: list[str] = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(
+            200,
+            json={
+                "daily": {
+                    "time": ["2026-12-05"],
+                    "weather_code": [1],
+                    "temperature_2m_max": [20],
+                    "temperature_2m_min": [12],
+                    "precipitation_sum": [0],
+                }
+            },
+        )
+
+    cache = ProviderCache(tmp_path / "cache.db")
+    weather = CityWeather(transport=httpx.MockTransport(handler), cache=cache)
+    weather.fetch("上海", "2026-12-05", "2026-12-07")
+    weather.fetch("上海", "2026-12-06", "2026-12-08")
+    assert len(calls) == 2
+
+
+def test_traffic_cache_key_includes_city(tmp_path):
+    calls: list[str] = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(
+            200,
+            json={
+                "status": "1",
+                "route": {
+                    "paths": [
+                        {"distance": "1000", "duration": "600", "traffic_lights": "1"}
+                    ]
+                },
+            },
+        )
+
+    cache = ProviderCache(tmp_path / "cache.db")
+    traffic = CityTraffic("key", transport=httpx.MockTransport(handler), cache=cache)
+    traffic.route("上海")
+    traffic.route("广州")
+    assert len(calls) == 2
+
+
+def test_events_cache_key_includes_dates(tmp_path):
+    calls: list[str] = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(200, json={"events_results": []})
+
+    cache = ProviderCache(tmp_path / "cache.db")
+    events = CityEvents("key", transport=httpx.MockTransport(handler), cache=cache)
+    events.search("上海", "2026-12-05", "2026-12-07")
+    events.search("上海", "2026-12-06", "2026-12-08")
+    assert len(calls) == 2
