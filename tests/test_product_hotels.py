@@ -17,7 +17,7 @@ import pytest
 
 from stay_agent.product.cache import ProviderCache
 from stay_agent.product.hotels import SerpApiGoogleHotels
-from stay_agent.product.quota import QuotaLedger
+from stay_agent.product.quota import QuotaDecision, QuotaLedger
 from stay_agent.sources.base import ConfigurationError, SnapshotStore, SourceError
 
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures"
@@ -371,3 +371,71 @@ def test_hotels_cache_key_includes_dates(tmp_path):
     search.search("上海", "2026-12-05", "2026-12-07")
     search.search("上海", "2026-12-06", "2026-12-08")
     assert len(calls) == 2
+
+
+def test_missing_key_refunds_bypass_mode(tmp_path):
+    ledger = QuotaLedger(tmp_path / "ops.db", budgets={"serpapi": 10})
+    search = SerpApiGoogleHotels("", cache=None, quota=ledger)
+
+    with pytest.raises(ConfigurationError, match="SERPAPI_API_KEY"):
+        search.search(*SEARCH_ARGS)
+
+    assert _provider_used(ledger, "serpapi") == 0
+
+
+def test_missing_key_refunds_record_mode(tmp_path):
+    ledger = QuotaLedger(tmp_path / "ops.db", budgets={"serpapi": 10})
+    store = SnapshotStore(tmp_path, "demo", record=True)
+    search = SerpApiGoogleHotels("", store=store, quota=ledger)
+
+    with pytest.raises(ConfigurationError, match="SERPAPI_API_KEY"):
+        search.search(*SEARCH_ARGS)
+
+    assert _provider_used(ledger, "serpapi") == 0
+
+
+def test_configuration_error_refunds_only_its_own_unit(tmp_path):
+    ledger = QuotaLedger(tmp_path / "ops.db", budgets={"serpapi": 10})
+    assert ledger.reserve("serpapi") == QuotaDecision.ALLOW
+    search = SerpApiGoogleHotels(
+        "", cache=ProviderCache(tmp_path / "cache.db"), quota=ledger
+    )
+
+    with pytest.raises(ConfigurationError, match="SERPAPI_API_KEY"):
+        search.search(*SEARCH_ARGS)
+
+    assert _provider_used(ledger, "serpapi") == 1
+
+
+def test_provider_error_fallback_keeps_reserved_unit(tmp_path):
+    cache = ProviderCache(tmp_path / "cache.db")
+    ledger = QuotaLedger(tmp_path / "ops.db", budgets={"serpapi": 10})
+
+    def ok_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=PAYLOAD)
+
+    first = SerpApiGoogleHotels(
+        "key",
+        transport=httpx.MockTransport(ok_handler),
+        cache=cache,
+        quota=ledger,
+    )
+    assert first.search(*SEARCH_ARGS)[0].price_status == "live"
+    with cache._connect() as conn:
+        conn.execute(
+            "UPDATE cache_entries SET expires_at='2000-01-01T00:00:00+00:00'"
+        )
+
+    def failing_handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("boom")
+
+    second = SerpApiGoogleHotels(
+        "key",
+        transport=httpx.MockTransport(failing_handler),
+        cache=cache,
+        quota=ledger,
+    )
+    offers = second.search(*SEARCH_ARGS)
+
+    assert offers[0].price_status == "stale"
+    assert _provider_used(ledger, "serpapi") == 2

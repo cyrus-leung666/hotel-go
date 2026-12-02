@@ -217,9 +217,13 @@ class ProviderCache:
     - A read failure (connect/query ``sqlite3.Error``) is a miss and the
       row is left untouched, so a transient backend outage never destroys a
       healthy payload. Only a row proven corrupt is self-healed away.
-    - Writes (``put``/``delete``/stats/hit-count) are best-effort: SQLite
-      errors are logged and swallowed. ``stats`` zeros therefore mean either
-      an empty cache or an unreadable one.
+    - Writes (``put``/``delete``/hit-count) are best-effort: SQLite errors are
+      logged and swallowed. ``stats`` is best-effort by default (zeros mean
+      either an empty cache or an unreadable one); ``stats(strict=True)``
+      re-raises so callers can report a genuine ``degraded`` state.
+    - ``readonly=True`` skips parent-directory creation and schema init for
+      read-only observers such as ``GET /api/usage``; it is not a connection
+      level SQLite read-only mode.
     - A lease/substrate failure inside ``_try_lease`` raises
       ``CacheBackendError`` so callers can degrade explicitly rather than
       mistaking a broken backend for lease contention.
@@ -295,6 +299,15 @@ class ProviderCache:
         ttl_s: int,
         stale_ttl_s: int,
     ) -> None:
+        """Store one payload, enforcing ``0 <= ttl_s <= stale_ttl_s``.
+
+        The invariant keeps ``stats()`` honest: every row counted as fresh is
+        also inside the stale window, so ``entries == fresh + stale``.
+        """
+        if ttl_s < 0 or stale_ttl_s < ttl_s:
+            raise ValueError(
+                "stale_ttl_s must be >= ttl_s and ttl_s must be >= 0"
+            )
         payload_json = canonical_json(payload)
         if len(payload_json.encode("utf-8")) > MAX_PAYLOAD_BYTES:
             return
@@ -608,7 +621,12 @@ class ProviderCache:
         reserve: Callable[[], QuotaDecision],
         fetch_live: Callable[[], dict[str, Any]],
     ) -> tuple[dict[str, Any], str]:
-        """Return (payload, "live"|"cached"|"stale") honoring quota decisions."""
+        """Return (payload, "live"|"cached"|"stale") honoring quota decisions.
+
+        A provider ``SourceError`` during the refresh is downgraded to a stale
+        hit when one exists; ``ConfigurationError`` (local misconfiguration) is
+        always re-raised so the adapter can refund its reservation.
+        """
         hit = self.get(key)
         if hit is not None and hit.fresh:
             return hit.payload, "cached"

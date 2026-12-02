@@ -854,3 +854,14 @@ def test_every_registered_adapter_serves_second_call_from_cache(tmp_path):
         for item in ledger.stats()["providers"]
     }
     assert used == {"serpapi": 2, "bocha": 1}
+
+
+def test_adapter_rejects_stale_window_shorter_than_ttl():
+    with pytest.raises(TypeError, match="stale_ttl_s"):
+
+        class BadStaleWindow(CachedAdapter):
+            provider_name = "bad-stale-window"
+            snapshot_source = "bad-stale-window"
+            operations = ("search",)
+            cache_ttl_s = 60
+            stale_ttl_s = 30

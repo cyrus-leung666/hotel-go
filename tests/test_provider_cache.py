@@ -420,3 +420,9 @@ def test_hit_count_update_does_not_block_on_write_lock(tmp_path):
 
     assert hit is not None and hit.fresh
     assert elapsed < 1.0
+
+
+def test_put_rejects_stale_window_shorter_than_ttl(tmp_path):
+    cache = ProviderCache(tmp_path / "cache.db")
+    with pytest.raises(ValueError, match="stale_ttl_s"):
+        cache.put(_key(), {"ok": True}, ttl_s=60, stale_ttl_s=30)

@@ -51,7 +51,10 @@ class CachedAdapter:
     4. cache: ``ProviderCache.resolve`` returns fresh ("cached") or stale
        ("stale") data, or reserves quota and fetches live on a miss.
 
-    Exception contract: ``CacheUnavailable`` is translated to
+    Exception contract: a provider ``SourceError`` during a refresh is served
+    from a stale cache hit when possible; ``ConfigurationError`` (local
+    misconfiguration such as a missing key) is re-raised and the reserved
+    quota unit is refunded. ``CacheUnavailable`` is translated to
     ``QuotaExhausted`` (``retryable`` is false and ``next_action`` is set);
     ``CacheWaitTimeout`` propagates unchanged. ``CacheBackendError`` degrades:
     a readable fresh/stale entry is served without consuming quota, otherwise
@@ -95,6 +98,11 @@ class CachedAdapter:
         if type(cache_ttl_s) is not int or cache_ttl_s < 0:
             raise TypeError(
                 f"{cls.__name__}.cache_ttl_s must be a non-negative int"
+            )
+        stale_ttl_s = getattr(cls, "stale_ttl_s", None)
+        if type(stale_ttl_s) is not int or stale_ttl_s < cache_ttl_s:
+            raise TypeError(
+                f"{cls.__name__}.stale_ttl_s must be an int >= cache_ttl_s"
             )
         if provider_name in ADAPTER_REGISTRY:
             raise TypeError(f"duplicate adapter provider_name {provider_name!r}")

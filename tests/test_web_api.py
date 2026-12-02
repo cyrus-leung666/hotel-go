@@ -9,6 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from stay_agent.config import Settings
+from stay_agent.product.cache import CacheKey, ProviderCache
+from stay_agent.product.quota import QuotaLedger
 from stay_agent.web.api import create_app
 from stay_agent.web.store import JobStore
 
@@ -309,6 +311,47 @@ def test_usage_does_not_create_tables_in_existing_database(tmp_path):
             )
         }
     assert tables == set()
+
+
+def test_usage_does_not_create_cache_tables_in_quota_only_db(tmp_path):
+    db = tmp_path / "ops.db"
+    QuotaLedger(db).stats()
+    client, _ = _client(tmp_path, cache_db_path=db, research_daily_cap=30)
+    with client:
+        response = client.get("/api/usage")
+
+    assert response.status_code == 200
+    assert response.json()["degraded"] is True
+    with sqlite3.connect(db) as conn:
+        tables = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+    assert "quota_usage" in tables
+    assert "cache_entries" not in tables
+
+
+def test_usage_reads_populated_database(tmp_path):
+    db = tmp_path / "ops.db"
+    QuotaLedger(db, budgets={"serpapi": 10}).reserve("serpapi")
+    ProviderCache(db).put(
+        CacheKey.build("bocha", "web-search", {"query": "x"}),
+        {"ok": True},
+        ttl_s=3600,
+        stale_ttl_s=86400,
+    )
+    client, _ = _client(tmp_path, cache_db_path=db, research_daily_cap=30)
+    with client:
+        response = client.get("/api/usage")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["degraded"] is False
+    used = {item["provider"]: item["used"] for item in body["providers"]}
+    assert used["serpapi"] == 1
+    assert body["cache"] == {"entries": 1, "fresh": 1, "stale": 0}
 
 
 def test_usage_degrades_on_corrupt_db(tmp_path):

@@ -171,13 +171,16 @@ class QuotaLedger:
         Only call this when the billable request was never dispatched (for
         example a missing API key). Network/HTTP failures keep their unit so
         local accounting never undercounts what the provider may have billed.
+        The refund targets the current UTC month; a reservation that straddles
+        a month boundary is intentionally not reversed.
         """
         if units < 1:
             raise ValueError("units must be >= 1")
         period = self._month_period()
+        changed = 0
         try:
             with self._tx() as conn:
-                conn.execute(
+                cursor = conn.execute(
                     """
                     UPDATE quota_usage
                     SET used = MAX(0, used - ?)
@@ -185,6 +188,7 @@ class QuotaLedger:
                     """,
                     (units, provider, period),
                 )
+                changed = cursor.rowcount
         except (sqlite3.Error, OSError) as exc:
             logger.warning(
                 "quota refund failed provider=%s (%s); usage unchanged",
@@ -192,9 +196,19 @@ class QuotaLedger:
                 type(exc).__name__,
             )
             return
-        logger.info(
-            "quota refund provider=%s period=%s units=%d", provider, period, units
-        )
+        if changed:
+            logger.info(
+                "quota refund provider=%s period=%s units=%d",
+                provider,
+                period,
+                units,
+            )
+        else:
+            logger.info(
+                "quota refund found no reservation provider=%s period=%s",
+                provider,
+                period,
+            )
 
     def reserve_daily(self, key: str = "research") -> QuotaDecision:
         provider = f"daily:{key}"

@@ -130,7 +130,7 @@ data: {"type":"step_started","step":"hotels","id":0}
 
 ## GET /api/usage
 
-只读用量与缓存统计（不含密钥）。该接口不创建数据库、目录或表；数据库缺失、为空库或表结构不可读时返回 `degraded=true` 与零值快照。
+只读用量与缓存统计（不含密钥）。该接口不创建数据库、目录或表；数据库文件不存在时返回 `degraded=false` 与零值快照（且不会创建文件），空库或表结构不可读时返回 `degraded=true` 与零值快照。
 
 ```json
 {
