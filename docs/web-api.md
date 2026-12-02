@@ -77,6 +77,8 @@ Base URL（本地）：`http://127.0.0.1:8000`
 
 `Location: /api/trips/{job_id}`。校验失败 400 `invalid_brief`；live 缺 key 400 `config`；非法 source 400 `invalid_source`；请求体不是合法 JSON 时 400 `invalid_request`。`notes` 最长 500 字；日期不得早于今天、退房晚于入住、最多 60 天。
 
+live 配额相关错误：达到 `STAY_RESEARCH_DAILY_CAP` 返回 429 `quota_exhausted`；配额/缓存数据库不可读时返回 503 `quota_unavailable`（`next_action` 建议检查 `STAY_CACHE_DB_PATH` 或切回 replay）。
+
 ## GET /api/trips/{job_id}
 
 ```json
@@ -128,7 +130,7 @@ data: {"type":"step_started","step":"hotels","id":0}
 
 ## GET /api/usage
 
-只读用量与缓存统计（不含密钥）：
+只读用量与缓存统计（不含密钥）。该接口不创建数据库、目录或表；数据库缺失、为空库或表结构不可读时返回 `degraded=true` 与零值快照。
 
 ```json
 {
@@ -145,7 +147,7 @@ data: {"type":"step_started","step":"hotels","id":0}
 }
 ```
 
-`degraded=true` 表示路径无法检查或数据库不可读；此时用量与缓存计数为 0，预算/周期字段仍按配置与当前月份填充，接口仍返回 200。live 模式达到 `STAY_RESEARCH_DAILY_CAP` 后，`POST /api/trips/research?source=live` 返回 429 `quota_exhausted`。
+`degraded=true` 表示路径无法检查或数据库不可读；此时用量与缓存计数为 0，预算/周期字段仍按配置与当前月份填充，接口仍返回 200。`budget` / `budget_cny` 为 `null` 表示未配置；配置为 `0` 表示关闭该限制。`cache.entries` 只统计仍可服务（fresh 或 stale 窗口内）的条目，因此恒等于 `fresh + stale`。
 
 ## GET /api/health
 

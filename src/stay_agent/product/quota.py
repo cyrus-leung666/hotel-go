@@ -66,18 +66,21 @@ class QuotaLedger:
         daily_caps: dict[str, int] | None = None,
         clock: Callable[[], datetime] | None = None,
         sync_client: Callable[[str], dict[str, Any]] | None = None,
+        readonly: bool = False,
     ) -> None:
         self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        if not readonly:
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.budgets = dict(budgets or {})
         self.cost_budgets = dict(cost_budgets or {})
         self.daily_caps = dict(daily_caps or {})
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._sync_client = sync_client or _serpapi_account
-        self._init_schema()
+        if not readonly:
+            self._init_schema()
 
     @classmethod
-    def from_settings(cls, settings: Any) -> "QuotaLedger":
+    def from_settings(cls, settings: Any, *, readonly: bool = False) -> "QuotaLedger":
         return cls(
             settings.cache_db_path,
             budgets={
@@ -86,6 +89,7 @@ class QuotaLedger:
             },
             cost_budgets={"deepseek": settings.deepseek_monthly_budget_cny},
             daily_caps={"research": settings.research_daily_cap},
+            readonly=readonly,
         )
 
     def _connect(self):
@@ -160,6 +164,37 @@ class QuotaLedger:
             decision.value,
         )
         return decision
+
+    def refund(self, provider: str, units: int = 1) -> None:
+        """Best-effort reversal of an unused reservation.
+
+        Only call this when the billable request was never dispatched (for
+        example a missing API key). Network/HTTP failures keep their unit so
+        local accounting never undercounts what the provider may have billed.
+        """
+        if units < 1:
+            raise ValueError("units must be >= 1")
+        period = self._month_period()
+        try:
+            with self._tx() as conn:
+                conn.execute(
+                    """
+                    UPDATE quota_usage
+                    SET used = MAX(0, used - ?)
+                    WHERE provider=? AND period=?
+                    """,
+                    (units, provider, period),
+                )
+        except (sqlite3.Error, OSError) as exc:
+            logger.warning(
+                "quota refund failed provider=%s (%s); usage unchanged",
+                provider,
+                type(exc).__name__,
+            )
+            return
+        logger.info(
+            "quota refund provider=%s period=%s units=%d", provider, period, units
+        )
 
     def reserve_daily(self, key: str = "research") -> QuotaDecision:
         provider = f"daily:{key}"

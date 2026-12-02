@@ -366,3 +366,57 @@ def test_lease_backend_error_raises_cache_backend_error(
         )
     assert reserved == []
     assert fetched == []
+
+
+def test_stats_ignores_rows_past_stale_window(tmp_path):
+    clock = Clock()
+    cache = ProviderCache(tmp_path / "cache.db", clock=clock)
+    dead = CacheKey.build("bocha", "web-search", {"query": "dead"})
+    live = CacheKey.build("bocha", "web-search", {"query": "live"})
+    cache.put(dead, {"n": 1}, ttl_s=60, stale_ttl_s=120)
+    cache.put(live, {"n": 2}, ttl_s=3600, stale_ttl_s=86400)
+    clock.advance(minutes=30)
+
+    stats = cache.stats()
+
+    assert stats == {"entries": 1, "fresh": 1, "stale": 0}
+
+
+def test_readonly_cache_does_not_create_schema(tmp_path):
+    db = tmp_path / "cache.db"
+    sqlite3.connect(db).close()
+    cache = ProviderCache(db, readonly=True)
+
+    with pytest.raises(sqlite3.Error):
+        cache.stats(strict=True)
+
+    with sqlite3.connect(db) as conn:
+        tables = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+    assert tables == set()
+
+
+def test_hit_count_update_does_not_block_on_write_lock(tmp_path):
+    import time
+
+    cache = ProviderCache(tmp_path / "cache.db")
+    key = _key()
+    cache.put(key, {"ok": True}, ttl_s=3600, stale_ttl_s=3600)
+
+    holder = sqlite3.connect(cache.db_path, isolation_level=None)
+    holder.execute("BEGIN IMMEDIATE")
+    holder.execute("UPDATE cache_entries SET hit_count = hit_count")
+    started = time.monotonic()
+    try:
+        hit = cache.get(key)
+    finally:
+        holder.rollback()
+        holder.close()
+    elapsed = time.monotonic() - started
+
+    assert hit is not None and hit.fresh
+    assert elapsed < 1.0

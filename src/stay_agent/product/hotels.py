@@ -7,6 +7,7 @@ from typing import Any, Protocol
 import httpx
 
 from ..sources.base import (
+    ConfigurationError,
     SnapshotStore,
     SourceError,
     fetch_json,
@@ -105,7 +106,7 @@ class SerpApiGoogleHotels(CachedAdapter):
         self, city: str, checkin: str, checkout: str, adults: int
     ) -> dict[str, Any]:
         if not self.api_key:
-            raise SourceError("SERPAPI_API_KEY is not configured")
+            raise ConfigurationError("SERPAPI_API_KEY is not configured")
         payload = fetch_json(
             self.BASE_URL,
             params={
@@ -127,9 +128,16 @@ class SerpApiGoogleHotels(CachedAdapter):
         if error:
             message = str(error).lower()
             if any(marker in message for marker in NO_RESULTS_MARKERS):
-                return {"properties": []}
+                return {"properties": [], "_stay_fetched_at": utc_now()}
             raise SourceError(f"serpapi google_hotels error: {error}")
-        return payload
+        properties = payload.get("properties")
+        if properties is not None and not isinstance(properties, list):
+            # Validate before caching so one malformed response cannot become
+            # a sticky failure for the whole TTL window.
+            raise SourceError(
+                "unexpected serpapi google_hotels response: properties is not a list"
+            )
+        return {**payload, "_stay_fetched_at": utc_now()}
 
     def _parse(
         self,
@@ -144,17 +152,21 @@ class SerpApiGoogleHotels(CachedAdapter):
             raise SourceError(
                 "unexpected serpapi google_hotels response: properties is not a list"
             )
+        fetched_at = payload.get("_stay_fetched_at") or utc_now()
         offers = [
             offer
             for item in properties
             if isinstance(item, dict)
-            and (offer := self._to_offer(item, freshness)) is not None
+            and (offer := self._to_offer(item, freshness, fetched_at)) is not None
         ]
         offers.sort(key=lambda offer: offer.price_cny)
         return offers[:limit]
 
     def _to_offer(
-        self, item: dict[str, Any], freshness: Freshness = Freshness.LIVE
+        self,
+        item: dict[str, Any],
+        freshness: Freshness = Freshness.LIVE,
+        fetched_at: str | None = None,
     ) -> HotelOffer | None:
         rate = item.get("rate_per_night")
         if not isinstance(rate, dict):
@@ -203,7 +215,7 @@ class SerpApiGoogleHotels(CachedAdapter):
             review_count=review_count,
             price_cny=round(price, 2),
             price_status=freshness.value,
-            fetched_at=utc_now(),
+            fetched_at=fetched_at or utc_now(),
             source="serpapi-google-hotels",
             link=link,
             address=str(item.get("address") or ""),

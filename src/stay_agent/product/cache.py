@@ -38,7 +38,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from ..sources.base import SourceError, canonical_json
+from ..sources.base import ConfigurationError, SourceError, canonical_json
 from .quota import QuotaDecision
 
 logger = logging.getLogger(__name__)
@@ -238,16 +238,19 @@ class ProviderCache:
         lease_wait_s: float = 10.0,
         lease_ttl_s: float = 60.0,
         clock: Callable[[], datetime] | None = None,
+        readonly: bool = False,
     ) -> None:
         self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        if not readonly:
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.lease_wait_s = lease_wait_s
         self.lease_ttl_s = lease_ttl_s
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._locks: dict[str, threading.Lock] = {}
         self._locks_guard = threading.Lock()
         self._overflow_lock = threading.Lock()
-        self._init_schema()
+        if not readonly:
+            self._init_schema()
 
     def _connect(self, *, busy_timeout_ms: int = 5000) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, timeout=5.0, isolation_level=None)
@@ -408,6 +411,9 @@ class ProviderCache:
                 self._delete_corrupt(conn, key.digest)
                 return None
             try:
+                # Hit accounting is best-effort: never wait behind a writer.
+                # In WAL this read path must not turn into a 5s lock wait.
+                conn.execute("PRAGMA busy_timeout=0")
                 conn.execute(
                     "UPDATE cache_entries SET last_hit_at=?, hit_count=hit_count+1 WHERE key_hash=?",
                     (now.isoformat(), key.digest),
@@ -449,11 +455,13 @@ class ProviderCache:
         finally:
             _close_quietly(conn)
 
-    def stats(self) -> dict[str, int]:
+    def stats(self, *, strict: bool = False) -> dict[str, int]:
         now = self._now().isoformat()
         try:
             conn = self._connect()
         except sqlite3.Error as exc:
+            if strict:
+                raise
             logger.warning(
                 "cache stats failed (%s); reporting zeros", type(exc).__name__
             )
@@ -465,10 +473,13 @@ class ProviderCache:
                        SUM(CASE WHEN expires_at > ? THEN 1 ELSE 0 END) AS fresh,
                        SUM(CASE WHEN expires_at <= ? AND stale_until > ? THEN 1 ELSE 0 END) AS stale
                 FROM cache_entries
+                WHERE stale_until > ?
                 """,
-                (now, now, now),
+                (now, now, now, now),
             ).fetchone()
         except sqlite3.Error as exc:
+            if strict:
+                raise
             logger.warning(
                 "cache stats failed (%s); reporting zeros", type(exc).__name__
             )
@@ -616,7 +627,22 @@ class ProviderCache:
                 )
             decision = reserve()
             if decision == QuotaDecision.ALLOW:
-                payload = fetch_live()
+                try:
+                    payload = fetch_live()
+                except ConfigurationError:
+                    # Local misconfiguration: the caller refunds the reserved
+                    # unit. Never mask it with stale data.
+                    raise
+                except SourceError as exc:
+                    if hit is not None and hit.stale:
+                        logger.warning(
+                            "provider fetch failed for %s:%s (%s); serving stale",
+                            key.provider,
+                            key.operation,
+                            type(exc).__name__,
+                        )
+                        return hit.payload, "stale"
+                    raise
                 self.put(key, payload, ttl_s=ttl_s, stale_ttl_s=stale_ttl_s)
                 return payload, "live"
             if hit is not None and hit.stale:

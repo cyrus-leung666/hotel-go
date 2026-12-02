@@ -6,6 +6,7 @@ from typing import Any, Protocol
 import httpx
 
 from ..sources.base import (
+    ConfigurationError,
     SnapshotStore,
     SourceError,
     fetch_json,
@@ -69,7 +70,7 @@ class BochaSearch(CachedAdapter):
 
     def _fetch(self, query: str, count: int, freshness: str) -> dict[str, Any]:
         if not self.api_key:
-            raise SourceError("BOCHA_API_KEY is not configured")
+            raise ConfigurationError("BOCHA_API_KEY is not configured")
         payload = fetch_json(
             f"{self.base_url}/v1/web-search",
             json_body={

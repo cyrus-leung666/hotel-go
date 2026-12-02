@@ -146,8 +146,8 @@ def _usage_snapshot(
     try:
         if not path.exists():
             return _empty_usage_stats(settings), dict(_EMPTY_CACHE_STATS), False
-        stats = QuotaLedger.from_settings(settings).stats()
-        cache_stats = ProviderCache(path).stats()
+        stats = QuotaLedger.from_settings(settings, readonly=True).stats()
+        cache_stats = ProviderCache(path, readonly=True).stats(strict=True)
     except (sqlite3.Error, OSError) as exc:
         logger.warning("usage snapshot degraded: %s", type(exc).__name__)
         return _empty_usage_stats(settings), dict(_EMPTY_CACHE_STATS), True

@@ -14,6 +14,14 @@ class SourceError(RuntimeError):
     """An external data source failed (network, auth, rate limit, bad payload)."""
 
 
+class ConfigurationError(SourceError):
+    """Local misconfiguration raised before any billable request is dispatched.
+
+    Adapters raise this for missing credentials. Quota accounting treats it as
+    a preflight failure: the reserved unit is refunded and the error surfaces.
+    """
+
+
 class SnapshotMissing(SourceError):
     """Replay mode has no fixture for the requested call."""
 

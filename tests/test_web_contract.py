@@ -16,6 +16,7 @@ from stay_agent.web.contracts import (
     JobResponse,
     SSEEvent,
     ShareResponse,
+    UsageResponse,
 )
 from stay_agent.web.settings import web_settings
 
@@ -178,3 +179,29 @@ def test_web_snapshot_env_uses_stay_web_snapshot(monkeypatch):
     monkeypatch.setenv("STAY_WEB_SNAPSHOT", "demo-shenzhen")
 
     assert Settings().web_snapshot == "demo-shenzhen"
+
+
+def test_usage_response_contract_round_trip():
+    payload = {
+        "period": "2026-11",
+        "providers": [
+            {
+                "provider": "serpapi",
+                "used": 35,
+                "budget": 240,
+                "cost_cny": 0.0,
+                "budget_cny": None,
+            }
+        ],
+        "daily": {"research": {"used": 2, "cap": 30}},
+        "cache": {"entries": 12, "fresh": 10, "stale": 2},
+        "synced_at": "2026-11-30T08:00:00+00:00",
+        "degraded": False,
+    }
+
+    response = UsageResponse.model_validate(payload)
+
+    assert response.providers[0].budget_cny is None
+    assert response.daily["research"].cap == 30
+    assert response.cache.entries == response.cache.fresh + response.cache.stale
+    assert UsageResponse.model_validate(response.model_dump()) == response

@@ -274,3 +274,42 @@ def test_cost_validation_rejects_non_finite(tmp_path):
         with pytest.raises(ValueError):
             ledger.cost_decision("deepseek", value)
     assert ledger.cost_decision("deepseek", 0.5) == QuotaDecision.ALLOW
+
+
+def test_refund_reduces_used_but_never_below_zero(tmp_path):
+    ledger = QuotaLedger(
+        tmp_path / "ops.db",
+        budgets={"serpapi": 2},
+        clock=Clock(),
+    )
+    assert ledger.reserve("serpapi") == QuotaDecision.ALLOW
+    assert ledger.reserve("serpapi") == QuotaDecision.ALLOW
+    used = {item["provider"]: item["used"] for item in ledger.stats()["providers"]}
+    assert used["serpapi"] == 2
+
+    ledger.refund("serpapi")
+    used = {item["provider"]: item["used"] for item in ledger.stats()["providers"]}
+    assert used["serpapi"] == 1
+
+    ledger.refund("serpapi")
+    ledger.refund("serpapi")
+    used = {item["provider"]: item["used"] for item in ledger.stats()["providers"]}
+    assert used["serpapi"] == 0
+
+
+def test_readonly_ledger_does_not_create_schema(tmp_path):
+    db = tmp_path / "ops.db"
+    sqlite3.connect(db).close()
+    ledger = QuotaLedger(db, readonly=True)
+
+    with pytest.raises(sqlite3.Error):
+        ledger.stats()
+
+    with sqlite3.connect(db) as conn:
+        tables = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+    assert tables == set()

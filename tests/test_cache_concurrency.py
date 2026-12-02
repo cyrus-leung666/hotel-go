@@ -9,6 +9,7 @@ import pytest
 
 from stay_agent.product.cache import CacheKey, CacheUnavailable, CacheWaitTimeout, ProviderCache
 from stay_agent.product.quota import QuotaDecision
+from stay_agent.sources.base import ConfigurationError, SourceError
 
 
 def _key():
@@ -301,3 +302,58 @@ def test_stale_entry_returns_immediately_while_refresh_in_progress(tmp_path):
     assert payload == stale_payload
     assert freshness == "stale"
     assert elapsed < 1.0
+
+
+def test_provider_error_serves_stale_when_available(tmp_path):
+    cache = ProviderCache(tmp_path / "cache.db")
+    key = _key()
+    cache.put(key, {"properties": [1]}, ttl_s=0, stale_ttl_s=3600)
+
+    def fail_fetch() -> dict:
+        raise SourceError("upstream timeout")
+
+    payload, freshness = cache.resolve(
+        key,
+        ttl_s=60,
+        stale_ttl_s=3600,
+        reserve=lambda: QuotaDecision.ALLOW,
+        fetch_live=fail_fetch,
+    )
+
+    assert payload == {"properties": [1]}
+    assert freshness == "stale"
+
+
+def test_provider_error_without_stale_propagates(tmp_path):
+    cache = ProviderCache(tmp_path / "cache.db")
+    key = _key()
+
+    def fail_fetch() -> dict:
+        raise SourceError("upstream timeout")
+
+    with pytest.raises(SourceError, match="upstream timeout"):
+        cache.resolve(
+            key,
+            ttl_s=60,
+            stale_ttl_s=3600,
+            reserve=lambda: QuotaDecision.ALLOW,
+            fetch_live=fail_fetch,
+        )
+
+
+def test_configuration_error_never_falls_back_to_stale(tmp_path):
+    cache = ProviderCache(tmp_path / "cache.db")
+    key = _key()
+    cache.put(key, {"properties": [1]}, ttl_s=0, stale_ttl_s=3600)
+
+    def fail_fetch() -> dict:
+        raise ConfigurationError("missing api key")
+
+    with pytest.raises(ConfigurationError, match="missing api key"):
+        cache.resolve(
+            key,
+            ttl_s=60,
+            stale_ttl_s=3600,
+            reserve=lambda: QuotaDecision.ALLOW,
+            fetch_live=fail_fetch,
+        )

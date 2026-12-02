@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 
 from ..sources.base import (
+    ConfigurationError,
     SnapshotStore,
     SourceError,
     fetch_json,
@@ -207,7 +208,7 @@ class CityTraffic(CachedAdapter):
 
     def _fetch(self, config: City, origin_text: str, destination_text: str) -> dict[str, Any]:
         if not self.api_key:
-            raise SourceError("AMAP_API_KEY is not configured")
+            raise ConfigurationError("AMAP_API_KEY is not configured")
         payload = fetch_json(
             self.DRIVE_URL,
             params={
@@ -322,7 +323,7 @@ class CityEvents(CachedAdapter):
 
     def _fetch(self, config: City, start: str, end: str) -> dict[str, Any]:
         if not self.api_key:
-            raise SourceError("SERPAPI_API_KEY is not configured")
+            raise ConfigurationError("SERPAPI_API_KEY is not configured")
         payload = fetch_json(
             self.BASE_URL,
             params={

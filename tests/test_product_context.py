@@ -4,7 +4,7 @@ import pytest
 from stay_agent.product.cache import CacheKey, ProviderCache
 from stay_agent.product.context import CityEvents, CityTraffic, CityWeather
 from stay_agent.product.quota import QuotaExhausted, QuotaLedger
-from stay_agent.sources.base import SourceError
+from stay_agent.sources.base import ConfigurationError, SourceError
 
 WEATHER = {
     "daily": {
@@ -658,3 +658,23 @@ def test_events_cache_key_includes_dates(tmp_path):
     events.search("上海", "2026-12-05", "2026-12-07")
     events.search("上海", "2026-12-06", "2026-12-08")
     assert len(calls) == 2
+
+
+def test_traffic_missing_key_raises_configuration_error(tmp_path):
+    cache = ProviderCache(tmp_path / "cache.db")
+    ledger = QuotaLedger(tmp_path / "ops.db", budgets={"amap": 10})
+    traffic = CityTraffic("", cache=cache, quota=ledger)
+
+    with pytest.raises(ConfigurationError, match="AMAP_API_KEY"):
+        traffic.route("上海")
+
+
+def test_events_missing_key_refunds_reserved_quota(tmp_path):
+    cache = ProviderCache(tmp_path / "cache.db")
+    ledger = QuotaLedger(tmp_path / "ops.db", budgets={"serpapi": 10})
+    events = CityEvents("", cache=cache, quota=ledger)
+
+    with pytest.raises(ConfigurationError, match="SERPAPI_API_KEY"):
+        events.search("上海", "2026-12-05", "2026-12-07")
+
+    assert _provider_used(ledger, "serpapi") == 0

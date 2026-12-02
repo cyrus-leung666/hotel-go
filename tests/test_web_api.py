@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 import sys
 import time
 
@@ -289,6 +290,25 @@ def test_usage_endpoint_shape(tmp_path):
     assert body["degraded"] is False
     # Reading usage for a missing database must not create it as a side effect.
     assert not (tmp_path / "ops.db").exists()
+
+
+def test_usage_does_not_create_tables_in_existing_database(tmp_path):
+    db = tmp_path / "ops.db"
+    sqlite3.connect(db).close()
+    client, _ = _client(tmp_path, cache_db_path=db, research_daily_cap=30)
+    with client:
+        response = client.get("/api/usage")
+
+    assert response.status_code == 200
+    assert response.json()["degraded"] is True
+    with sqlite3.connect(db) as conn:
+        tables = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+    assert tables == set()
 
 
 def test_usage_degrades_on_corrupt_db(tmp_path):

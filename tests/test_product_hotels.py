@@ -18,7 +18,7 @@ import pytest
 from stay_agent.product.cache import ProviderCache
 from stay_agent.product.hotels import SerpApiGoogleHotels
 from stay_agent.product.quota import QuotaLedger
-from stay_agent.sources.base import SnapshotStore, SourceError
+from stay_agent.sources.base import ConfigurationError, SnapshotStore, SourceError
 
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures"
 REAL_SAMPLE = FIXTURE_DIR / "serpapi_google_hotels_sample.json"
@@ -264,8 +264,19 @@ def test_missing_key_raises():
         pytest.fail("network call attempted")
 
     transport = httpx.MockTransport(handler)
-    with pytest.raises(SourceError, match="SERPAPI_API_KEY"):
+    with pytest.raises(ConfigurationError, match="SERPAPI_API_KEY"):
         SerpApiGoogleHotels("", transport=transport).search(*SEARCH_ARGS)
+
+
+def test_missing_key_refunds_reserved_quota(tmp_path):
+    cache = ProviderCache(tmp_path / "cache.db")
+    ledger = QuotaLedger(tmp_path / "ops.db", budgets={"serpapi": 10})
+    search = SerpApiGoogleHotels("", cache=cache, quota=ledger)
+
+    with pytest.raises(ConfigurationError, match="SERPAPI_API_KEY"):
+        search.search(*SEARCH_ARGS)
+
+    assert _provider_used(ledger, "serpapi") == 0
 
 
 def test_snapshot_round_trip(tmp_path):
@@ -300,7 +311,13 @@ def test_real_serpapi_sample_parses():
     assert all(offer.breakfast is True for offer in offers)
 
 
-def test_hotels_cache_hit_skips_http_and_marks_cached(tmp_path):
+def test_hotels_cache_hit_skips_http_and_marks_cached(tmp_path, monkeypatch):
+    times = iter(
+        ["2026-12-01T00:00:00+00:00", "2026-12-02T00:00:00+00:00"]
+    )
+    monkeypatch.setattr(
+        "stay_agent.product.hotels.utc_now", lambda: next(times)
+    )
     calls: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -335,6 +352,8 @@ def test_hotels_cache_hit_skips_http_and_marks_cached(tmp_path):
     assert len(calls) == 1
     assert first[0].price_status == "live"
     assert second[0].price_status == "cached"
+    assert first[0].fetched_at == "2026-12-01T00:00:00+00:00"
+    assert second[0].fetched_at == first[0].fetched_at
     assert _provider_used(ledger, "serpapi") == 1
 
 

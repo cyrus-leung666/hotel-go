@@ -4,7 +4,12 @@ import logging
 from enum import Enum
 from typing import Any, Callable, ClassVar, Literal, TypeVar
 
-from ...sources.base import SnapshotStore, SourceError, snapshot_key
+from ...sources.base import (
+    ConfigurationError,
+    SnapshotStore,
+    SourceError,
+    snapshot_key,
+)
 from ..cache import (
     CacheBackendError,
     CacheKey,
@@ -124,6 +129,19 @@ class CachedAdapter:
                 next_action=QUOTA_EXHAUSTED_NEXT_ACTION,
             )
 
+    def _refund_reservation(self) -> None:
+        if self.quota is None or not self.quota_provider:
+            return
+        self.quota.refund(self.quota_provider)
+
+    def _fetch_reserved(self, fetch_live: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        """Fetch after a reservation, refunding preflight configuration errors."""
+        try:
+            return fetch_live()
+        except ConfigurationError:
+            self._refund_reservation()
+            raise
+
     def _parse_cached(
         self,
         key: CacheKey,
@@ -170,7 +188,7 @@ class CachedAdapter:
 
         if self.store is not None and self.store.record:
             self._reserve_or_raise(operation)
-            payload = fetch_live()
+            payload = self._fetch_reserved(fetch_live)
             self.store.put(
                 snapshot_key(self.snapshot_source, operation, args), payload
             )
@@ -178,7 +196,7 @@ class CachedAdapter:
 
         if self.cache is None or self.cache_mode == "bypass":
             self._reserve_or_raise(operation)
-            return parse(fetch_live(), Freshness.LIVE)
+            return parse(self._fetch_reserved(fetch_live), Freshness.LIVE)
 
         key = CacheKey.build(
             self.provider_name, operation, args, self.cache_version
@@ -191,6 +209,9 @@ class CachedAdapter:
                 reserve=lambda: self._reserve(operation),
                 fetch_live=fetch_live,
             )
+        except ConfigurationError:
+            self._refund_reservation()
+            raise
         except CacheUnavailable as exc:
             raise QuotaExhausted(
                 self.provider_name,
@@ -212,7 +233,7 @@ class CachedAdapter:
                     parse,
                 )
             self._reserve_or_raise(operation)
-            payload = fetch_live()
+            payload = self._fetch_reserved(fetch_live)
             self.cache.put(
                 key,
                 payload,

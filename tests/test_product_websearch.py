@@ -7,7 +7,7 @@ import pytest
 from stay_agent.product.cache import ProviderCache
 from stay_agent.product.quota import QuotaLedger
 from stay_agent.product.websearch import BochaSearch
-from stay_agent.sources.base import SnapshotStore, SourceError
+from stay_agent.sources.base import ConfigurationError, SnapshotStore, SourceError
 
 PAYLOAD = {
     "code": 200,
@@ -158,7 +158,7 @@ def test_bocha_missing_key_raises():
         pytest.fail("network call attempted")
 
     transport = httpx.MockTransport(handler)
-    with pytest.raises(SourceError, match="BOCHA_API_KEY"):
+    with pytest.raises(ConfigurationError, match="BOCHA_API_KEY"):
         BochaSearch("", transport=transport).search("上海 酒店")
 
 
