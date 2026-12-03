@@ -167,7 +167,7 @@ export default function DecisionCard({
     <article className={styles.card}>
       <header className={styles.masthead}>
         <div className={styles.brand}>
-          STAY<span>行前酒店决策</span>
+          HOTEL GO<span>行前酒店决策</span>
         </div>
         <span className={`${styles.status} ${statusClass}`}>
           {STATUS_LABELS[status]}

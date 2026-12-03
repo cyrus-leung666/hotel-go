@@ -1,12 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { findCity } from "@/lib/cities";
 import { ApiError, getJob, streamUrl } from "@/lib/api";
 import type { JobResponse, JobStatus, SSEEvent } from "@/lib/types";
 import DecisionCard from "./DecisionCard";
 import FailurePanel from "./FailurePanel";
+import SiteNav from "./SiteNav";
 import StepProgress from "./StepProgress";
 
 const TERMINAL: JobStatus[] = ["ready", "partial", "failed"];
@@ -143,79 +144,88 @@ export default function ResearchView({ jobId }: { jobId: string }) {
 
   const started = events.find((event) => event.type === "research_started");
   const terminal = job ? TERMINAL.includes(job.status) : false;
+  const cityName = job?.card?.brief.city ?? started?.city ?? null;
+  const city = findCity(cityName);
+  const headline = city?.name ?? "行程研究";
+  const stateText =
+    job?.status === "failed"
+      ? "研究未完成"
+      : terminal
+        ? "决策卡已生成"
+        : "正在整理这座城";
 
   return (
-    <main className="shell research-page">
-      <header className="research-head">
-        <Link className="back-link" href="/">
-          ← 新建行程
-        </Link>
-        {job ? (
-          <span className={`mode-badge ${job.source === "replay" ? "mode-replay" : "mode-live"}`}>
-            {job.source === "replay" ? "演示快照" : "实时数据"}
-          </span>
-        ) : null}
-      </header>
+    <main className="hg-page hg-research">
+      <SiteNav variant="page" />
 
-      <section className="research-intro">
-        <h1 className="display research-title">
-          {job?.status === "failed"
-            ? "研究未完成"
-            : terminal
-              ? "决策卡已生成"
-              : "正在整理这座城"}
-        </h1>
-        <p className="muted">
-          {started?.city ? `${started.city} · ` : ""}
-          {job?.status === "partial"
-            ? "部分可选来源缺失，卡片仍可用。"
-            : job?.status === "failed"
-              ? "酒店价格不可用，未能生成卡片。"
-              : "酒店价格 → 天气/交通/活动 → 网页攻略 → AI 综合"}
-        </p>
-        {polling ? (
-          <p className="polling-note">实时进度连接中断，已切换为 2 秒轮询。</p>
-        ) : null}
-        {error ? (
-          <p className="form-error" role="alert">
-            {error.message}
-            {error.next ? <span>{error.next}</span> : null}
+      <section
+        className="hg-research-hero"
+        style={city ? { backgroundImage: `url(${city.images[0]})` } : undefined}
+      >
+        <div className="hg-research-hero-inner">
+          <p className="hg-eyebrow">{city?.en ?? "RESEARCH"}</p>
+          <h1 className="hg-research-title">{headline}</h1>
+          <p className="hg-research-sub">
+            {stateText}
+            {started?.city ? ` · ${started.city}` : ""}
+            {job?.status === "partial" ? " · 部分可选来源缺失，卡片仍可用。" : ""}
           </p>
-        ) : null}
+          {job ? (
+            <span
+              className={`hg-status ${
+                job.source === "replay" ? "hg-status-replay" : ""
+              }`}
+            >
+              {job.source === "replay" ? "演示快照" : "实时数据"}
+            </span>
+          ) : null}
+        </div>
       </section>
 
-      {loading && !job ? <div className="skeleton" /> : null}
+      <div className="hg-research-body">
+        {polling ? (
+          <p className="hg-polling">实时进度连接中断，已切换为 2 秒轮询。</p>
+        ) : null}
+        {error ? (
+          <div className="hg-form-error" role="alert">
+            <strong>{error.message}</strong>
+            {error.next ? <span>{error.next}</span> : null}
+          </div>
+        ) : null}
 
-      {job ? (
-        <>
-          {terminal ? (
-            <details className="steps-details">
-              <summary>研究过程 · {job.steps.length} 步</summary>
-              <StepProgress
-                steps={job.steps}
-                events={events}
-                status={job.status}
+        {loading && !job ? <div className="hg-skeleton" /> : null}
+
+        {job ? (
+          <>
+            {terminal ? (
+              <details className="hg-steps-details">
+                <summary>研究过程 · {job.steps.length} 步</summary>
+                <StepProgress
+                  steps={job.steps}
+                  events={events}
+                  status={job.status}
+                />
+              </details>
+            ) : (
+              <StepProgress steps={job.steps} events={events} status={job.status} />
+            )}
+            {job.status === "failed" ? (
+              <FailurePanel
+                error={job.error || "研究失败"}
+                nextAction={job.next_action}
               />
-            </details>
-          ) : (
-            <StepProgress steps={job.steps} events={events} status={job.status} />
-          )}
-          {job.status === "failed" ? (
-            <FailurePanel
-              error={job.error || "研究失败"}
-              nextAction={job.next_action}
-            />
-          ) : null}
-          {job.card ? (
-            <DecisionCard card={job.card} status={job.status} titleAs="h2" />
-          ) : null}
-          {job.status === "ready" && !job.card ? (
-            <p className="form-error" role="alert">
-              卡片缺失，请重新发起研究。
-            </p>
-          ) : null}
-        </>
-      ) : null}
+            ) : null}
+            {job.card ? (
+              <DecisionCard card={job.card} status={job.status} titleAs="h2" />
+            ) : null}
+            {job.status === "ready" && !job.card ? (
+              <div className="hg-form-error" role="alert">
+                <strong>卡片缺失，请重新发起研究。</strong>
+              </div>
+            ) : null}
+          </>
+        ) : null}
+      </div>
     </main>
   );
 }

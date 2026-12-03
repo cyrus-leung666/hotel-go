@@ -68,16 +68,18 @@ export default function StepProgress({
   const rows = buildRows(steps, events, terminal);
 
   return (
-    <ol className="step-list" aria-label="研究步骤">
+    <ol className="hg-step-list" aria-label="研究步骤">
       {rows.map((row) => (
-        <li key={row.step} className={`step-item step-${row.status}`}>
-          <span className="step-dot" aria-hidden="true" />
-          <span className="step-name">{stepLabel(row.step)}</span>
-          <span className="step-status">{STATUS_LABEL[row.status] ?? row.status}</span>
+        <li key={row.step} className={`hg-step-item hg-step-${row.status}`}>
+          <span className="hg-step-dot" aria-hidden="true" />
+          <span className="hg-step-name">{stepLabel(row.step)}</span>
+          <span className="hg-step-status">
+            {STATUS_LABEL[row.status] ?? row.status}
+          </span>
           {typeof row.latency_ms === "number" && row.latency_ms > 0 ? (
-            <span className="step-time">{row.latency_ms} ms</span>
+            <span className="hg-step-time">{row.latency_ms} ms</span>
           ) : null}
-          {row.error ? <span className="step-error">{row.error}</span> : null}
+          {row.error ? <span className="hg-step-error">{row.error}</span> : null}
         </li>
       ))}
     </ol>

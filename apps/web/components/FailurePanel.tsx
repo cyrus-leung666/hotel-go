@@ -8,15 +8,15 @@ export default function FailurePanel({
   nextAction?: string | null;
 }) {
   return (
-    <section className="failure-panel" role="alert">
-      <h2 className="display">这次没有生成决策卡</h2>
-      <p className="failure-message">{error}</p>
-      {nextAction ? <p className="failure-next">{nextAction}</p> : null}
-      <div className="failure-actions">
-        <Link className="button-primary" href="/">
+    <section className="hg-failure" role="alert">
+      <h2>这次没有生成决策卡</h2>
+      <p className="hg-failure-message">{error}</p>
+      {nextAction ? <p className="hg-failure-next">{nextAction}</p> : null}
+      <div className="hg-failure-actions">
+        <Link className="hg-cta" href="/">
           调整条件后重试
         </Link>
-        <Link className="button-ghost" href="/">
+        <Link className="hg-btn-ghost" href="/">
           返回首页
         </Link>
       </div>
