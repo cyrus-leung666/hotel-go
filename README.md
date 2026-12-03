@@ -1,4 +1,6 @@
-# stay-agent
+# Hotel Go
+
+> 仓库与 CLI 仍名为 `stay-agent`；产品界面的品牌名是 **Hotel Go**。
 
 **行前酒店决策助手：把攻略、比价、天气、交通和周边活动，整理成一张能直接执行的决策卡。**
 
@@ -19,9 +21,9 @@
 - 天气、通勤时间、周边活动会直接影响住哪个区域；
 - 攻略里的“必住”不一定符合你的预算和同行人。
 
-stay-agent 把这些步骤合并成一次研究，最终只给你一张卡：**住哪里、住哪家、为什么、有什么代价**。
+Hotel Go 把这些步骤合并成一次研究，最终只给你一张卡：**住哪里、住哪家、为什么、有什么代价**。
 
-| 传统方式 | stay-agent |
+| 传统方式 | Hotel Go |
 |---|---|
 | 开 5–10 个网页比价、看攻略、查地图 | 提交一份行程简报，等待一次研究 |
 | 信息散落在收藏夹和截图里 | 输出一张结构化决策卡 |
@@ -72,9 +74,9 @@ stay-agent 把这些步骤合并成一次研究，最终只给你一张卡：**�
 
 ## 效果示例
 
-![stay-agent 决策卡示例](docs/examples/card-shanghai.png)
+![Hotel Go 决策卡示例](docs/examples/card-shanghai.png)
 
-真实 live 运行（2026-11-29，上海，`deepseek-flash`，约 ¥0.014）生成的决策卡。`status=partial` 表示正文抽取只成功 2/3 篇（可选来源缺失），卡片仍可用；完整页面见 [`docs/examples/card-shanghai.html`](docs/examples/card-shanghai.html)。
+示例决策卡（CLI 输出）。完整页面见 [`docs/examples/card-shanghai.html`](docs/examples/card-shanghai.html)。
 
 静态示例不提供预订跳转；部署后 `/go/...` 会记录点击并跳转。重新生成：
 
@@ -169,6 +171,13 @@ make web-ui
 - Docker：`docker compose -f docker-compose.web.yml up --build`（需要当前用户加入 `docker` 组）；网页在 `:3000`，API 在 `:8000`。
 - 本地截图：[首页](docs/web/home.png)、[研究结果](docs/web/research.png)、[分享页](docs/web/share.png)。
 
+## API 费用由谁承担
+
+- 默认 `replay` 演示：不调用外部 API，零 API 成本。
+- 切到 `live`：SerpApi、高德、博查、DeepSeek 的调用费由**部署这个服务的人（服务运营方）**承担；终端用户不需要自备 key。
+- 当前后端通过 `STAY_RESEARCH_DAILY_CAP`、`STAY_SERPAPI_MONTHLY_BUDGET`、`STAY_BOCHA_MONTHLY_BUDGET`、`STAY_DEEPSEEK_MONTHLY_BUDGET_CNY` 和缓存控制运营方成本；配置见 [`docs/deployment.md`](docs/deployment.md)。
+- 如果要让用户自己付费，需要另外做 BYOK（用户填自己的 key）或账户 / 额度 / 订阅计费；当前版本未实现。
+
 ---
 
 ## 如何描述你的行程
@@ -244,14 +253,6 @@ make web-ui
 
 ---
 
-## 可靠性与可复现
-
-- 仓库内置近期三城快照；同一份简报可通过 `--source replay` 离线复现；
-- 内部回归覆盖公开场景与隐藏场景，包含工具调用、参数约束、价格来源、无副作用等断言；
-- 发布前运行全量测试（当前 **295 项**）与快照回放，防止版本退化。
-
----
-
 ## 隐私与合规
 
 - 所有 key 只存放在本地 `.env`，不进入仓库；
@@ -269,7 +270,7 @@ make web-ui
 - 活动数据为城市级，无法精确到区县；
 - 部分攻略站点有反爬或依赖 JavaScript，正文可能抽取不到；系统会用其他候选补足，并将缺口标记在 `steps`；
 - 不提供实时库存、锁价、预订或支付；
-- 当前以 CLI + JSON 决策卡形式提供，便于集成到行程助手或客服工具；
+- 提供 CLI + JSON 决策卡与网页版两种使用方式；
 - 价格与库存以 OTA 下单页为准，决策卡仅作行前参考。
 
 ---
@@ -296,4 +297,4 @@ make web-ui
 
 ---
 
-> stay-agent 提供行前决策支持，不替代 OTA 的实时库存与交易页面。请在预订前核对价格、房型、取消政策与入住人数限制。
+> Hotel Go 提供行前决策支持，不替代 OTA 的实时库存与交易页面。请在预订前核对价格、房型、取消政策与入住人数限制。

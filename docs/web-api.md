@@ -1,13 +1,13 @@
-# Stay Web API
+# Hotel Go Web API
 
-网页版产品 API 的对外契约。前端（`apps/web`）按本文与 `src/stay_agent/web/contracts.py` 实现；契约测试见 `tests/test_web_contract.py`。
+网页版产品 API 的对外契约。前端（`apps/web`）按本文与 `src/stay_agent/web/contracts.py` 实现。
 
 Base URL（本地）：`http://127.0.0.1:8000`
 
 ## 模式
 
 - `replay`（默认）：读 `data/snapshots/product-2026-11-28`，模板卡，零成本可复现。
-- `live`：真实 SerpApi / 博查 / Open-Meteo / 高德 / DeepSeek；key 只在后端 `.env`。
+- `live`：真实 SerpApi / 博查 / Open-Meteo / 高德 / DeepSeek；key 只在后端 `.env`，调用费由部署方承担，终端用户不需要自备 key。
 
 配置项：`STAY_WEB_DATA_SOURCE`、`STAY_WEB_SNAPSHOT`、`STAY_WEB_FAKE_LLM`、`STAY_WEB_MAX_WORKERS`。
 
