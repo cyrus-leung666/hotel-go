@@ -7,7 +7,7 @@ Base URL（本地）：`http://127.0.0.1:8000`
 ## 模式
 
 - `replay`（默认）：读 `data/snapshots/product-2026-11-28`，模板卡，零成本可复现。
-- `live`：真实 SerpApi / 博查 / Open-Meteo / 高德 / DeepSeek；key 只在后端 `.env`，调用费由部署方承担，终端用户不需要自备 key。
+- `live`：真实 SerpApi / 博查 / Open-Meteo / 高德 / DeepSeek；key 只放在部署者本机的后端 `.env`，默认留空由部署者自行填写，调用费由部署者承担。
 
 配置项：`STAY_WEB_DATA_SOURCE`、`STAY_WEB_SNAPSHOT`、`STAY_WEB_FAKE_LLM`、`STAY_WEB_MAX_WORKERS`。
 

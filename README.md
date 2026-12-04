@@ -177,9 +177,9 @@ make web-ui
 ## API 费用由谁承担
 
 - 默认 `replay` 演示：不调用外部 API，零 API 成本。
-- 切到 `live`：SerpApi、高德、博查、DeepSeek 的调用费由**部署这个服务的人（服务运营方）**承担；终端用户不需要自备 key。
-- 当前后端通过 `STAY_RESEARCH_DAILY_CAP`、`STAY_SERPAPI_MONTHLY_BUDGET`、`STAY_BOCHA_MONTHLY_BUDGET`、`STAY_DEEPSEEK_MONTHLY_BUDGET_CNY` 和缓存控制运营方成本；配置见 [`docs/deployment.md`](docs/deployment.md)。
-- 如果要让用户自己付费，需要另外做 BYOK（用户填自己的 key）或账户 / 额度 / 订阅计费；当前版本未实现。
+- 切到 `live`：SerpApi、高德、博查、DeepSeek 的调用费由**本地部署者（也就是客户自己）**承担；仓库不附带任何 key，`.env` 里的 key 默认留空，部署时由客户自行申请并填写。
+- 后端通过 `STAY_RESEARCH_DAILY_CAP`、`STAY_SERPAPI_MONTHLY_BUDGET`、`STAY_BOCHA_MONTHLY_BUDGET`、`STAY_DEEPSEEK_MONTHLY_BUDGET_CNY` 和缓存帮助部署者控制自己的成本；配置见 [`docs/deployment.md`](docs/deployment.md)。
+- 当前版本按“部署者自备 key”设计；账户 / 额度 / 订阅计费等平台计费体系暂未实现。
 
 ---
 
