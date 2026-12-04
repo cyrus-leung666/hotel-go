@@ -10,8 +10,8 @@ Hotel Go 由两部分组成：
 ## 1. 本地启动
 
 ```bash
-git clone https://github.com/cyrus-leung666/stay-agent.git
-cd stay-agent
+git clone https://github.com/cyrus-leung666/hotel-go.git
+cd hotel-go
 python3 -m venv .venv
 .venv/bin/pip install -e .
 cp .env.example .env
