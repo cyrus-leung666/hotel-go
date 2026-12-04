@@ -80,9 +80,17 @@ Hotel Go 把这些步骤合并成一次研究，最终只给你一张卡：**住
 
 ## 效果示例
 
-![Hotel Go 决策卡示例](docs/examples/card-shanghai.png)
+最新网页版 UI（影院感城市首页、研究进度与决策卡、只读分享页；`make web-api` + `make web-ui` 本地即可复现）：
 
-示例决策卡（CLI 输出）。完整页面见 [`docs/examples/card-shanghai.html`](docs/examples/card-shanghai.html)。
+| 首页 | 研究结果 | 分享页 |
+|---|---|---|
+| ![Hotel Go 首页](docs/web/home.png) | ![Hotel Go 决策卡](docs/web/research.png) | ![Hotel Go 分享页](docs/web/share.png) |
+
+移动端截图：[首页](docs/web/home-mobile.png) · [研究结果](docs/web/research-mobile.png) · [分享页](docs/web/share-mobile.png)。
+
+CLI 输出同一张决策卡（[完整页面](docs/examples/card-shanghai.html)）：
+
+![Hotel Go 决策卡 CLI 示例](docs/examples/card-shanghai.png)
 
 静态示例不提供预订跳转；部署后 `/go/...` 会记录点击并跳转。重新生成：
 
