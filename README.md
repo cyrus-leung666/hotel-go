@@ -1,6 +1,6 @@
 # Hotel Go
 
-> 仓库与 CLI 仍名为 `stay-agent`；产品界面的品牌名是 **Hotel Go**。
+> 仓库：[github.com/cyrus-leung666/hotel-go](https://github.com/cyrus-leung666/hotel-go)；CLI 命令仍为 `stay-agent`。
 
 **行前酒店决策助手：把攻略、比价、天气、交通和周边活动，整理成一张能直接执行的决策卡。**
 
@@ -8,6 +8,12 @@
 它返回：3 家候选酒店、逐家的推荐理由与取舍、不推荐谁及原因、价格来源、天气/通勤/活动提示，以及可核验的预订入口。
 
 当前覆盖城市：**上海、广州、深圳**。
+
+---
+
+## 开发初衷
+
+我自己就是那种在酒店列表里翻两个小时还下不了决心的人：每家的价格、位置、评价各有长短，越看越纠结。所以我做了 Hotel Go——一个 AI 小助手，帮和我一样有选择困难症的人挑选旅游酒店。它替你把攻略、比价、天气和交通整理成一张决策卡，告诉你住哪、为什么、有什么代价，把“挑酒店”从一整晚的纠结变成几分钟的决定。
 
 ---
 
@@ -107,8 +113,8 @@ stay-agent render --card reports/card.json --out docs/examples/card-shanghai.htm
 ### 安装
 
 ```bash
-git clone https://github.com/cyrus-leung666/stay-agent.git
-cd stay-agent
+git clone https://github.com/cyrus-leung666/hotel-go.git
+cd hotel-go
 python3 -m venv .venv
 .venv/bin/pip install -e .
 cp .env.example .env
@@ -293,7 +299,7 @@ make web-ui
 当前版本覆盖三城。扩展城市需要接入对应酒店、交通和活动数据源。
 
 **如何反馈问题或合作？**  
-通过 GitHub Issues 提交：https://github.com/cyrus-leung666/stay-agent/issues
+通过 GitHub Issues 提交：https://github.com/cyrus-leung666/hotel-go/issues
 
 ---
 
